@@ -34,8 +34,8 @@ FIX session crosses between the two sides.
 
 ## Start the borrower
 
-After starting the Lendora lender in Version 2 mode, run from this repo in
-Windows Command Prompt.
+Start the Lendora lender with `start-version2-lender.cmd` in the Lendora
+checkout. Then run from this repo in Windows Command Prompt.
 
 ```cmd
 set "LENDORA_FIX_HOST=<LENDER_IP>"
@@ -48,7 +48,9 @@ start-lendora-borrower.cmd "C:\path\to\locate.yml" "C:\path\to\security-lending"
 Use the same lender external ID and organization ID in the YAML and the
 environment. For a non-default local Kafka endpoint, set
 `KAFKA_BOOTSTRAP_SERVERS` before launching. Open the Version 2 Borrower UI at `http://localhost:5174`. The launcher uses
-the default borrower backend port `8082` for the UI proxy.
+the default borrower backend port `8082` for the UI proxy. It checks for
+the local Kafka topics and partition leaders first, then waits for the
+borrower API and FIX logon before starting the UI.
 
 ## Verify the locate flow
 
