@@ -1,6 +1,8 @@
 package com.hexaware.borrower_service.client;
 
 import com.hexaware.borrower_service.exception.BorrowerException;
+import com.hexaware.borrower_service.integration.LendoraLocateMapping;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -12,12 +14,22 @@ import java.util.List;
 @Component
 public class SecurityReferenceClient {
   private final RestClient restClient;
+  private final ObjectProvider<LendoraLocateMapping> integration;
 
-  public SecurityReferenceClient(@Qualifier("securityMarketRestClient") RestClient securityMarketRestClient) {
+  public SecurityReferenceClient(
+      @Qualifier("securityMarketRestClient") RestClient securityMarketRestClient,
+      ObjectProvider<LendoraLocateMapping> integration) {
     this.restClient = securityMarketRestClient;
+    this.integration = integration;
   }
 
   public BorrowerSecurityReference require(String isin) {
+    var mapping = integration.getIfAvailable();
+    if (mapping != null) {
+      var security = mapping.securities().get(isin);
+      if (security == null) throw BorrowerException.invalid("Unknown mapped security ISIN");
+      return reference(isin, security, mapping.currency());
+    }
     try {
       BorrowerSecurityReference security =
           restClient
@@ -43,6 +55,11 @@ public class SecurityReferenceClient {
   }
 
   public List<BorrowerSecurityReference> listActive() {
+    var mapping = integration.getIfAvailable();
+    if (mapping != null) {
+      return mapping.securities().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
+          .map(entry -> reference(entry.getKey(), entry.getValue(), mapping.currency())).toList();
+    }
     try {
       BorrowerSecurityReferencePage page = restClient.get()
           .uri(builder -> builder.path("/api/securities")
@@ -62,6 +79,12 @@ public class SecurityReferenceClient {
     } catch (ResourceAccessException exception) {
       throw BorrowerException.unavailable("Security reference service is unavailable");
     }
+  }
+
+  private BorrowerSecurityReference reference(
+      String isin, LendoraLocateMapping.Security security, String currency) {
+    return new BorrowerSecurityReference(
+        isin, security.symbol(), security.name(), security.assetType(), currency, "ACTIVE");
   }
 
   public BorrowerSecurityPrice latestPrice(String isin) {

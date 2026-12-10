@@ -1,0 +1,67 @@
+# Version 2 borrower with Lendora lender
+
+This integration handles locate submission and approval or rejection for one
+configured borrower and MSLA. Version 2 retains its own borrower service,
+MySQL borrower database and Kafka broker. Deploy just the Lendora FIX adapter
+beside Version 2, using its own local PostgreSQL `borrower_fix_db`. The
+Lendora lender machine uses its own Kafka and PostgreSQL databases. Only the
+FIX session crosses between the two sides.
+
+## Prerequisites
+
+- Check out `integration/lendora-lender-fix` in Version 2 and
+  `integration/version2-borrower-fix` in Lendora. Keep a copy of that Lendora
+  branch on the borrower machine to run its reusable FIX adapter.
+- Start the borrower MySQL database using the Version 2 borrower schema.
+  Create the local PostgreSQL `borrower_fix_db` using the adapter's normal
+  database credentials or supply your own Spring datasource overrides.
+- Start the borrower-side Kafka and create `sec-lending-requests`,
+  `sec-lending-responses`, `sec-lending-responses.DLT`,
+  `borrower.commands.v1`, `borrower.commands.v1.DLT` and
+  `borrower.confirmations.v1`.
+  Use dedicated integration topics or a fresh borrower environment when
+  switching from a Version 2 custodian to avoid replaying historic commands.
+- Provision a Lendora borrower connection and an active MSLA assigned to it
+  with a populated borrower MSLA ID. The lender also needs the mapped
+  securities and available inventory. The borrower reference is the Version 2
+  authenticated organization reference. The numeric organization ID is the
+  borrower organization ID on the Lendora connection, and the numeric MSLA
+  ID is the agreement's **borrower MSLA ID**.
+- Copy `config/lendora-locate.example.yml` to a local file. Replace the
+  illustrative values with the actual connection, MSLA, and Lendora security
+  IDs. The configured agreement dates and securities supply the Version 2
+  locate form without a separate custodian or security reference service.
+
+## Start the borrower
+
+After starting the Lendora lender in Version 2 mode, run from this repo in
+Windows Command Prompt.
+
+```cmd
+set "LENDORA_FIX_HOST=<LENDER_IP>"
+set "LENDORA_LENDER_EXTERNAL_ID=<LENDER_EXTERNAL_ID>"
+set "VERSION2_FIX_ORGANIZATION_ID=<LENDORA_CONNECTION_BORROWER_ORG_ID>"
+set "VERSION2_FIX_COMP_ID=VERSION2_BORROWER"
+start-lendora-borrower.cmd "C:\path\to\locate.yml" "C:\path\to\security-lending"
+```
+
+Use the same lender external ID and organization ID in the YAML and the
+environment. For a non-default local Kafka endpoint, set
+`KAFKA_BOOTSTRAP_SERVERS` before launching. Open the Version 2 Borrower UI at `http://localhost:5174`. The launcher uses
+the default borrower backend port `8082` for the UI proxy.
+
+## Verify the locate flow
+
+1. Check that the borrower-side adapter reports a logged-on FIX session at
+   `http://localhost:8183/api/v1/adapter/status`.
+2. Submit a locate in Version 2 with the configured MSLA and ISIN.
+3. Approve or reject it in LendDesk. Verify the Version 2 locate changes
+   from pending to the corresponding decision. Locates expire 24 hours after submission. A partial approval keeps the
+   lender-approved quantity under Version 2's approved status.
+4. On a delivery problem, check `borrower.commands.v1` on the borrower
+   Kafka and `lender.commands.v1` on the lender Kafka. The return path uses
+   `lender.confirmations.v1`, then `borrower.confirmations.v1`, then
+   `sec-lending-responses` on the borrower side.
+
+Reservations, loan submissions, expiry notifications, and subsequent
+lifecycle workflows are outside this first integration.

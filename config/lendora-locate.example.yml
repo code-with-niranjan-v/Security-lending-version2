@@ -1,0 +1,17 @@
+app:
+  lendora-locate:
+    borrower-reference: VERSION2_BORROWER_REFERENCE
+    custodian-reference: LENDORA_CUSTODIAN_REFERENCE
+    msla-reference: VERSION2_MSLA_REFERENCE
+    organization-id: 101
+    msla-id: 201
+    lender-external-id: LENDORA_LENDER_EXTERNAL_ID
+    effective-date: 2026-01-01
+    expiry-date: 2027-01-01
+    currency: INR
+    securities:
+      "[INE002A01018]":
+        lender-id: 301
+        symbol: RELIANCE
+        name: Reliance Industries
+        asset-type: EQUITY

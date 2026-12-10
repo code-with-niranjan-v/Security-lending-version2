@@ -2,6 +2,10 @@ package com.hexaware.borrower_service.client;
 
 import com.hexaware.borrower_service.dto.response.BorrowerEligibleMslaResponse;
 import com.hexaware.borrower_service.exception.BorrowerException;
+import com.hexaware.borrower_service.integration.LendoraLocateMapping;
+import com.hexaware.borrower_service.security.authentication.LocalUserAuthentication;
+import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import java.util.List;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -19,12 +23,30 @@ public class CustodianMslaClient {
       new ParameterizedTypeReference<>() {};
 
   private final RestClient restClient;
+  private final ObjectProvider<LendoraLocateMapping> integration;
 
-  public CustodianMslaClient(@Qualifier("custodianMslaRestClient") RestClient custodianMslaRestClient) {
+  public CustodianMslaClient(
+      @Qualifier("custodianMslaRestClient") RestClient custodianMslaRestClient,
+      ObjectProvider<LendoraLocateMapping> integration) {
     this.restClient = custodianMslaRestClient;
+    this.integration = integration;
   }
 
   public List<BorrowerEligibleMslaResponse> eligible(Authentication authentication) {
+    var mapping = integration.getIfAvailable();
+    if (mapping != null) {
+      if (!(authentication instanceof LocalUserAuthentication user)
+          || !user.isAuthenticated()
+          || !mapping.borrowerReference().equals(user.getOrganizationReference())) {
+        return List.of();
+      }
+      return List.of(new BorrowerEligibleMslaResponse(
+          mapping.mslaReference(), mapping.mslaReference(), mapping.lenderExternalId(),
+          mapping.borrowerReference(), mapping.custodianReference(), mapping.effectiveDate(),
+          mapping.expiryDate(), "ACTIVE", mapping.effectiveDate(), mapping.expiryDate(),
+          "ACTIVE", mapping.currency(), mapping.securities().values().stream()
+              .map(LendoraLocateMapping.Security::assetType).distinct().toList(), Map.of()));
+    }
     try {
       List<BorrowerEligibleMslaResponse> result =
           restClient
@@ -44,6 +66,10 @@ public class CustodianMslaClient {
 
   public BorrowerEligibleMslaResponse require(
       Authentication authentication, String reference) {
+    if (integration.getIfAvailable() != null) {
+      return eligible(authentication).stream().filter(msla -> msla.mslaReference().equals(reference))
+          .findFirst().orElseThrow(() -> BorrowerException.conflict("MSLA is not mapped for this borrower"));
+    }
     try {
       BorrowerEligibleMslaResponse result =
           restClient
