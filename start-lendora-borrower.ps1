@@ -1,10 +1,23 @@
 param(
-    [Parameter(Mandatory = $true, Position = 0)][string]$IntegrationConfig,
-    [Parameter(Mandatory = $true, Position = 1)][string]$LendoraRepository,
+    [Parameter(Position = 0)][string]$IntegrationConfig,
+    [Parameter(Position = 1)][string]$LendoraRepository,
     [ValidateRange(10, 1800)][int]$StartupTimeoutSeconds = 240
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($IntegrationConfig)) {
+    $IntegrationConfig = Join-Path $PSScriptRoot 'config/lendora-locate.yml'
+    if (-not (Test-Path -LiteralPath $IntegrationConfig)) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'config/lendora-locate.example.yml') -Destination $IntegrationConfig
+        throw "Created $IntegrationConfig. Fill in your lender and borrower mapping once, then rerun start-lendora-borrower.cmd."
+    }
+}
+if ([string]::IsNullOrWhiteSpace($LendoraRepository)) {
+    $LendoraRepository = Join-Path (Split-Path -Parent $PSScriptRoot) 'security-lending'
+}
+if (-not (Test-Path -LiteralPath $LendoraRepository -PathType Container)) {
+    throw "Lendora checkout missing at $LendoraRepository. Place it beside this repo or pass its path as the second argument."
+}
 $config = Get-Item -LiteralPath $IntegrationConfig
 if ($config.PSIsContainer -or $config.Extension -notin '.yml', '.yaml') {
     throw 'Provide a Version 2 integration YAML file.'
@@ -19,12 +32,6 @@ if (-not (Test-Path -LiteralPath $profile -PathType Leaf) -or
     -not (Test-Path -LiteralPath $libs -PathType Container)) {
     throw 'Use the Lendora integration/version2-borrower-fix checkout with its bundled Kafka libraries.'
 }
-foreach ($name in 'LENDORA_FIX_HOST', 'LENDORA_LENDER_EXTERNAL_ID', 'VERSION2_FIX_ORGANIZATION_ID') {
-    if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
-        throw "Set $name before running the borrower launcher."
-    }
-}
-
 $bootstrap = $env:KAFKA_BOOTSTRAP_SERVERS
 if ([string]::IsNullOrWhiteSpace($bootstrap)) { $bootstrap = 'localhost:9092' }
 $java = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin/java.exe' } else { 'java.exe' }
@@ -66,8 +73,8 @@ function Wait-Ready([string]$Name, [scriptblock]$Check) {
 
 $env:KAFKA_BOOTSTRAP_SERVERS = $bootstrap
 $env:SPRING_KAFKA_BOOTSTRAP_SERVERS = $bootstrap
-Start-ServiceWindow 'Lendora FIX bridge' $adapter 'call mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=borrower,version2-locate'
 $env:SPRING_CONFIG_ADDITIONAL_LOCATION = $config.FullName
+Start-ServiceWindow 'Lendora FIX bridge' $adapter 'call mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=borrower,version2-locate'
 $env:APP_LENDORA_LOCATE_ENABLED = 'true'
 $env:BORROWER_PORT = '8082'
 Start-ServiceWindow 'Version 2 Borrower' (Join-Path $PSScriptRoot 'backend/borrower_service') 'call mvnw.cmd spring-boot:run'
@@ -76,10 +83,10 @@ $adapterPort = if ($env:VERSION2_FIX_HTTP_PORT) { $env:VERSION2_FIX_HTTP_PORT } 
 Wait-Ready 'Version 2 Borrower API' {
     (Invoke-RestMethod -Uri 'http://127.0.0.1:8082/actuator/health' -TimeoutSec 4).status -eq 'UP'
 }
-Wait-Ready "FIX session with $($env:LENDORA_FIX_HOST)" {
+Wait-Ready 'Lendora FIX session' {
     $status = Invoke-RestMethod -Uri "http://127.0.0.1:${adapterPort}/api/v1/adapter/status" -TimeoutSec 4
     $status.success -and [bool]($status.data.sessions | Where-Object {
-        $_.counterpartyId -eq $env:LENDORA_LENDER_EXTERNAL_ID -and $_.loggedOn
+        $_.loggedOn
     })
 }
 

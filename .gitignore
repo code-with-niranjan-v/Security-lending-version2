@@ -11,3 +11,5 @@ app-logs/
 **/target/
 *.log
 *.zip
+
+/config/lendora-locate.yml

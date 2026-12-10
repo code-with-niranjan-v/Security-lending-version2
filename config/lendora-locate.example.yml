@@ -5,6 +5,7 @@ app:
     msla-reference: VERSION2_MSLA_REFERENCE
     organization-id: 101
     msla-id: 201
+    lender-fix-host: LENDER_IP_OR_HOSTNAME
     lender-external-id: LENDORA_LENDER_EXTERNAL_ID
     effective-date: 2026-01-01
     expiry-date: 2027-01-01

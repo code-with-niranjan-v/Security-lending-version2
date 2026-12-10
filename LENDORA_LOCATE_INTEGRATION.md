@@ -32,27 +32,25 @@ FIX session crosses between the two sides.
   authenticated organization reference. The numeric organization ID is the
   borrower organization ID on the Lendora connection, and the numeric MSLA
   ID is the agreement's **borrower MSLA ID**.
-- Copy `config/lendora-locate.example.yml` to a local file. Replace the
-  illustrative values with the actual connection, MSLA, and Lendora security
-  IDs. The configured agreement dates and securities supply the Version 2
-  locate form without a separate custodian or security reference service.
+- Keep the two checkouts beside each other, with the Lendora checkout named
+  `security-lending`. The first run creates `config/lendora-locate.yml`.
+  Fill in the lender host, borrower connection, agreement, and securities
+  once. Both the borrower service and FIX adapter read that file. Keep the
+  dates and securities in sync with the agreement in Lendora.
 
 ## Start the borrower
 
-Start the Lendora lender with `start-version2-lender.cmd` in the Lendora
-checkout. Then run from this repo in Windows Command Prompt.
+Start the lender with `start-version2-lender.cmd` in the Lendora checkout.
+Then run from the Version 2 checkout in Windows Command Prompt.
 
 ```cmd
-set "LENDORA_FIX_HOST=<LENDER_IP>"
-set "LENDORA_LENDER_EXTERNAL_ID=<LENDER_EXTERNAL_ID>"
-set "VERSION2_FIX_ORGANIZATION_ID=<LENDORA_CONNECTION_BORROWER_ORG_ID>"
-set "VERSION2_FIX_COMP_ID=VERSION2_BORROWER"
-start-lendora-borrower.cmd "C:\path\to\locate.yml" "C:\path\to\security-lending"
+start-lendora-borrower.cmd
 ```
 
-Use the same lender external ID and organization ID in the YAML and the
-environment. For a non-default local Kafka endpoint, set
-`KAFKA_BOOTSTRAP_SERVERS` before launching. Open the Version 2 Borrower UI at `http://localhost:5174`. The launcher uses
+For a nonstandard directory layout, the launcher also accepts the config
+file and Lendora checkout as its two positional arguments. The borrower
+Kafka defaults to `localhost:9092`. Open the Borrower UI at
+`http://localhost:5174`. The launcher uses
 the default borrower backend port `8082` for the UI proxy. It checks for
 the local Kafka topics and partition leaders first, then waits for the
 borrower API and FIX logon before starting the UI.
