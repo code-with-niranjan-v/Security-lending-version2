@@ -10,6 +10,15 @@
     <artifactId>borrower-service</artifactId>
     <dependencies>
         <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
             <groupId>org.quickfixj</groupId>
             <artifactId>quickfixj-core</artifactId>
             <version>3.0.2</version>
@@ -72,6 +81,20 @@
         </dependency>
     </dependencies>
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}/../../db/migrations</directory>
+                <targetPath>db/lendora-integration</targetPath>
+                <includes>
+                    <include>V013__lendora_locate_reservations.sql</include>
+                    <include>V014__lendora_reservation_loans.sql</include>
+                    <include>V015__verify_lendora_reservation_foreign_keys.sql</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

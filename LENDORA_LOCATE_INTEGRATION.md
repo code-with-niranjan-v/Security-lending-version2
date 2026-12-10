@@ -12,10 +12,12 @@ FIX session crosses between the two sides.
 - Check out `integration/lendora-lender-fix` in Version 2 and
   `integration/version2-borrower-fix` in Lendora. Keep a copy of that Lendora
   branch on the borrower machine to run its reusable FIX adapter.
-- Start the borrower MySQL database using the Version 2 borrower schema and
-  apply `db/migrations/013_lendora_locate_reservations.sql` followed by
-  `db/migrations/014_lendora_reservation_loans.sql` to add the local
-  reservation and loan status tables.
+- Start MySQL and provision the base Version 2 borrower schema. The borrower
+  launcher enables Flyway for the integration and applies V013 through V015
+  before Hibernate starts. Flyway tracks them in
+  `flyway_lendora_integration_history`. V015 adds missing foreign keys on
+  tables created by an earlier launcher or by Hibernate. The standard
+  Version 2 startup keeps these Flyway migrations disabled.
   Create the local PostgreSQL `borrower_fix_db` using the adapter's normal
   database credentials or supply your own Spring datasource overrides.
 - Start the borrower-side Kafka and create `sec-lending-requests`,

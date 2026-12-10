@@ -1,5 +1,3 @@
-USE borrower_db;
-
 CREATE TABLE IF NOT EXISTS lendora_loan (
     reservation_id BIGINT NOT NULL,
     quantity BIGINT NOT NULL,
