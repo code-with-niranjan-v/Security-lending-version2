@@ -83,6 +83,7 @@ Wait-Ready "FIX session with $($env:LENDORA_FIX_HOST)" {
     })
 }
 
+$env:VITE_LENDORA_LOCATE_INTEGRATION = 'true'
 Start-ServiceWindow 'Version 2 Borrower UI' $ui 'call npm.cmd run dev -- --host 127.0.0.1 --strictPort'
 Wait-Ready 'Version 2 Borrower UI' {
     (Invoke-WebRequest -Uri 'http://127.0.0.1:5174/' -UseBasicParsing -TimeoutSec 4).StatusCode -eq 200

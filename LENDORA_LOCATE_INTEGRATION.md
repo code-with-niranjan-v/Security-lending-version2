@@ -1,6 +1,6 @@
 # Version 2 borrower with Lendora lender
 
-This integration handles locate submission and approval or rejection for one
+This integration handles locates and inventory reservations for one
 configured borrower and MSLA. Version 2 retains its own borrower service,
 MySQL borrower database and Kafka broker. Deploy just the Lendora FIX adapter
 beside Version 2, using its own local PostgreSQL `borrower_fix_db`. The
@@ -12,7 +12,9 @@ FIX session crosses between the two sides.
 - Check out `integration/lendora-lender-fix` in Version 2 and
   `integration/version2-borrower-fix` in Lendora. Keep a copy of that Lendora
   branch on the borrower machine to run its reusable FIX adapter.
-- Start the borrower MySQL database using the Version 2 borrower schema.
+- Start the borrower MySQL database using the Version 2 borrower schema and
+  apply `db/migrations/013_lendora_locate_reservations.sql` to add the
+  reservation status table.
   Create the local PostgreSQL `borrower_fix_db` using the adapter's normal
   database credentials or supply your own Spring datasource overrides.
 - Start the borrower-side Kafka and create `sec-lending-requests`,
@@ -65,5 +67,20 @@ borrower API and FIX logon before starting the UI.
    `lender.confirmations.v1`, then `borrower.confirmations.v1`, then
    `sec-lending-responses` on the borrower side.
 
-Reservations, loan submissions, expiry notifications, and subsequent
-lifecycle workflows are outside this first integration.
+## Reserve shares after locate approval
+
+1. Open the approved locate in the Version 2 Borrower UI and select
+   **Request reservation**. The quantity must be positive and within the
+   approved locate quantity.
+2. Open **Reservations** in LendDesk. Approve the reservation (the lender
+   can approve fewer shares) or reject it.
+3. Refresh the reservation panel in Version 2. It displays the reservation
+   ID, status, and approved quantity or rejection reason.
+4. To trace delivery, look for `RESERVATION_REQUESTED` on the FIX command
+   path and `RESERVATION_CONFIRMED` or `RESERVATION_REJECTED` on the return
+   path. Version 2 also records release and expiry confirmations.
+
+A locate has one reservation. Repeating the same request returns the original
+reservation, and requesting a different quantity for the same locate returns
+a conflict. The reservation inherits the locate deadline. Cross-repo loan
+submission is a separate workflow.

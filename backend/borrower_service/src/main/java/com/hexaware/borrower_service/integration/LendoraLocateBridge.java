@@ -27,6 +27,7 @@ import tools.jackson.databind.ObjectMapper;
 public class LendoraLocateBridge {
   private final LendoraLocateMapping mapping;
   private final LocateRequestRepository locates;
+  private final LendoraReservationService reservations;
   private final EnvelopeCodec codec;
   private final ObjectMapper json;
   private final EventTransport transport;
@@ -37,7 +38,8 @@ public class LendoraLocateBridge {
       containerFactory = "messagingListenerFactory")
   public void request(String body, Acknowledgment acknowledgment) {
     EventEnvelope event = codec.decode(body);
-    if ("LOCATE_REQUEST_SUBMITTED".equals(event.getEventType())
+    boolean reservation = "LENDORA_RESERVATION_REQUESTED".equals(event.getEventType());
+    if ((reservation || "LOCATE_REQUEST_SUBMITTED".equals(event.getEventType()))
         && "BORROWER".equals(event.getProducerService())
         && "CUSTODIAN".equals(event.getDestinationService())
         && mapping.borrowerReference().equals(event.getSenderOrganizationReference())
@@ -50,20 +52,21 @@ public class LendoraLocateBridge {
           || security == null) {
         throw new IllegalArgumentException("No Lendora mapping for locate " + locate.getLocateReference());
       }
+      var data = reservation
+          ? Map.of("locateId", locate.getLocateId(), "quantity", event.getPayload().get("quantity"))
+          : Map.of("agreementId", mapping.mslaId(), "securityId", security.lenderId(),
+              "quantity", locate.getQuantity(),
+              "expiresAt", locate.getRequestTime().plus(Duration.ofHours(24)).toString());
       var command = Map.of(
           "eventId", event.getEventId(),
-          "type", "LOCATE_REQUESTED",
+          "type", reservation ? "RESERVATION_REQUESTED" : "LOCATE_REQUESTED",
           "organizationId", mapping.organizationId(),
           "referenceId", locate.getLocateId(),
           "occurredAt", event.getOccurredAt().toString(),
           "destination", "COUNTERPARTY",
           "mslaId", mapping.mslaId(),
           "lenderExternalId", mapping.lenderExternalId(),
-          "data", Map.of(
-              "agreementId", mapping.mslaId(),
-              "securityId", security.lenderId(),
-              "quantity", locate.getQuantity(),
-              "expiresAt", locate.getRequestTime().plus(Duration.ofHours(24)).toString()));
+          "data", data);
       transport.send("borrower.commands.v1", Long.toString(mapping.organizationId()), codec.json(command));
     }
     acknowledgment.acknowledge();
@@ -80,11 +83,23 @@ public class LendoraLocateBridge {
     JsonNode message = json.readTree(body);
     String type = message.path("type").asText();
     boolean approved = "LOCATE_APPROVED".equals(type);
-    if ((approved || "LOCATE_REJECTED".equals(type))
+    var reservationStatus = switch (type) {
+      case "RESERVATION_CONFIRMED" -> LendoraReservation.Status.ACTIVE;
+      case "RESERVATION_REJECTED" -> LendoraReservation.Status.REJECTED;
+      case "RESERVATION_EXPIRED" -> LendoraReservation.Status.EXPIRED;
+      case "RESERVATION_RELEASED" -> LendoraReservation.Status.RELEASED;
+      default -> null;
+    };
+    if ((approved || "LOCATE_REJECTED".equals(type) || reservationStatus != null)
         && message.path("organizationId").asLong() == mapping.organizationId()) {
       if (counterparty == null || !mapping.lenderExternalId().equals(
           new String(counterparty, java.nio.charset.StandardCharsets.UTF_8))) {
-        throw new IllegalArgumentException("Locate confirmation has an unexpected FIX counterparty");
+        throw new IllegalArgumentException("Confirmation has an unexpected FIX counterparty");
+      }
+      if (reservationStatus != null) {
+        reservations.apply(message, reservationStatus);
+        acknowledgment.acknowledge();
+        return;
       }
       var locate = locates.findById(message.path("referenceId").asLong()).orElseThrow();
       if (!Objects.equals(locate.getBorrowerOrganizationReference(), mapping.borrowerReference())

@@ -11,6 +11,8 @@ import { securities } from '../api/securities'
 import { newReference } from '../api/client'
 import { stamp } from '../utils/format'
 
+const lendoraIntegration = import.meta.env.VITE_LENDORA_LOCATE_INTEGRATION === 'true'
+
 
 export function LocatesPage() {
   const { mode } = useApp()
@@ -176,6 +178,46 @@ export function NewLocatePage({ modal = false, onClose, onComplete } = {}) {
   )
 }
 
+function LendoraReservationPanel({ locate, expired }) {
+  const { locateReference, approvedQuantity, expiryTime } = locate
+  const query = useRemote(() => locates.reservation(locateReference), [locateReference])
+  const [quantity, setQuantity] = useState(String(approvedQuantity ?? ''))
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const canReserve = expiryTime && !expired
+
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      await locates.reserve(locateReference, Number(quantity))
+      query.reload()
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Panel title="Lendora reservation" actions={<Button variant="outline" icon={RefreshCw} onClick={query.reload}>Refresh</Button>}>
+      <ApiState token={true} loading={query.loading} error={query.error} reload={query.reload}>
+        {query.data ? (
+          <DetailGrid data={query.data} fields={['reservationId', 'status', 'requestedQuantity', 'approvedQuantity', 'expiresAt', 'reason']} />
+        ) : canReserve ? (
+          <form className="resource-form" onSubmit={submit}>
+            <Field name="reservationQuantity" label="Quantity to reserve" type="number" min={1} max={approvedQuantity} step={1}
+              required value={quantity} onChange={event => setQuantity(event.target.value)} />
+            <FormMessage error={error} />
+            <Button type="submit" busy={busy}>Request reservation</Button>
+          </form>
+        ) : <p>The locate has expired.</p>}
+      </ApiState>
+    </Panel>
+  )
+}
+
 export function LocateDetailPage() {
   const { reference } = useParams()
   const { mode } = useApp()
@@ -201,10 +243,12 @@ export function LocateDetailPage() {
             {row && <>
               <DetailGrid data={row} fields={['locateReference', 'mslaReference', 'securityIsin', 'quantity', 'approvedQuantity', 'status', 'responseReason', 'submissionStatus', 'requestTime', 'respondedAt', 'expiryTime']} />
               {expired && <p className="info-banner" role="status">This locate has expired. Submit a new locate request before creating a loan request.</p>}
-              {canBorrow && <Link className="btn btn--primary" to={`/requests/new?locateReference=${encodeURIComponent(row.locateReference)}`}>Create matching loan request <ArrowRight size={15} /></Link>}
+              {canBorrow && !lendoraIntegration && <Link className="btn btn--primary" to={`/requests/new?locateReference=${encodeURIComponent(row.locateReference)}`}>Create matching loan request <ArrowRight size={15} /></Link>}
             </>}
           </ApiState>
         </Panel>
+        {lendoraIntegration && row?.status === 'APPROVED' &&
+          <LendoraReservationPanel key={reference} locate={row} expired={expired} />}
       </LiveGate>
     </WorkPage>
   )

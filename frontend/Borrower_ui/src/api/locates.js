@@ -6,4 +6,6 @@ export const locates = {
   list: () => request.get('/locates'),
   submit: (body, idempotencyKey) => request.post('/locates', body, idempotencyKey),
   get: reference => request.get(`/locates/${url(reference)}`),
+  reservation: reference => request.get(`/locates/${url(reference)}/lendora-reservation`),
+  reserve: (reference, quantity) => request.post(`/locates/${url(reference)}/lendora-reservation`, { quantity }),
 }
