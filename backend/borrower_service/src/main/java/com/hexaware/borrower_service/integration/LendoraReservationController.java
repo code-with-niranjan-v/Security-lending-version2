@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 public class LendoraReservationController {
   private final LendoraReservationService reservations;
   private final LendoraLoanService loans;
+  private final LendoraReturnService returns;
 
   public record Submission(@Positive long quantity) {}
 
@@ -50,5 +51,17 @@ public class LendoraReservationController {
   public LendoraLoanService.Summary submitLoan(
       Authentication authentication, @PathVariable String reference, @Valid @RequestBody LoanSubmission body) {
     return loans.submit(authentication, reference, body.quantity(), body.cashCollateral(), body.maturityAt());
+  }
+
+  @GetMapping("/loan/returns")
+  public LendoraReturnService.Summary returns(Authentication authentication, @PathVariable String reference) {
+    return returns.get(authentication, reference);
+  }
+
+  @PostMapping("/loan/returns")
+  public LendoraReturnService.Entry submitReturn(
+      Authentication authentication, @PathVariable String reference,
+      @RequestHeader("Idempotency-Key") String requestReference, @Valid @RequestBody Submission body) {
+    return returns.submit(authentication, reference, requestReference, body.quantity());
   }
 }

@@ -10,6 +10,8 @@ import com.hexaware.borrower_service.enums.LocateStatus;
 import com.hexaware.borrower_service.integration.LendoraLocateBridge;
 import com.hexaware.borrower_service.integration.LendoraLocateMapping;
 import com.hexaware.borrower_service.integration.LendoraLoanService;
+import com.hexaware.borrower_service.integration.LendoraReturn;
+import com.hexaware.borrower_service.integration.LendoraReturnService;
 import com.hexaware.borrower_service.integration.LendoraReservation;
 import com.hexaware.borrower_service.integration.LendoraReservationService;
 import com.hexaware.borrower_service.kafka.config.MessagingProperties;
@@ -49,7 +51,7 @@ class LendoraLocateBridgeTest {
   void mapsRequestToStableLendoraCommand() {
     try (var validation = Validation.buildDefaultValidatorFactory()) {
       var codec = new EnvelopeCodec(json, validation.getValidator(), new MessagingProperties());
-      var bridge = new LendoraLocateBridge(mapping, locates, mock(LendoraReservationService.class), mock(LendoraLoanService.class), codec, json, transport);
+      var bridge = new LendoraLocateBridge(mapping, locates, mock(LendoraReservationService.class), mock(LendoraLoanService.class), mock(LendoraReturnService.class), codec, json, transport);
       when(locates.findByLocateReferenceAndBorrowerOrganizationReference("LOC-1", "BORROWER-1"))
           .thenReturn(Optional.of(locate()));
       var event = EventEnvelope.builder().eventId(EVENT).eventType("LOCATE_REQUEST_SUBMITTED")
@@ -77,7 +79,7 @@ class LendoraLocateBridgeTest {
   void mapsPartialApprovalAndChecksFixCounterparty() {
     try (var validation = Validation.buildDefaultValidatorFactory()) {
       var codec = new EnvelopeCodec(json, validation.getValidator(), new MessagingProperties());
-      var bridge = new LendoraLocateBridge(mapping, locates, mock(LendoraReservationService.class), mock(LendoraLoanService.class), codec, json, transport);
+      var bridge = new LendoraLocateBridge(mapping, locates, mock(LendoraReservationService.class), mock(LendoraLoanService.class), mock(LendoraReturnService.class), codec, json, transport);
       when(locates.findById(13L)).thenReturn(Optional.of(locate()));
       String body = codec.json(Map.of(
           "eventId", EVENT, "type", "LOCATE_APPROVED", "organizationId", 101,
@@ -110,7 +112,7 @@ class LendoraLocateBridgeTest {
   void forwardsRejectionWithoutAnApprovedQuantity() {
     try (var validation = Validation.buildDefaultValidatorFactory()) {
       var codec = new EnvelopeCodec(json, validation.getValidator(), new MessagingProperties());
-      var bridge = new LendoraLocateBridge(mapping, locates, mock(LendoraReservationService.class), mock(LendoraLoanService.class), codec, json, transport);
+      var bridge = new LendoraLocateBridge(mapping, locates, mock(LendoraReservationService.class), mock(LendoraLoanService.class), mock(LendoraReturnService.class), codec, json, transport);
       when(locates.findById(13L)).thenReturn(Optional.of(locate()));
       var body = codec.json(Map.of(
           "eventId", EVENT, "type", "LOCATE_REJECTED", "organizationId", 101,
@@ -134,7 +136,7 @@ class LendoraLocateBridgeTest {
     try (var validation = Validation.buildDefaultValidatorFactory()) {
       var codec = new EnvelopeCodec(json, validation.getValidator(), new MessagingProperties());
       var reservations = mock(LendoraReservationService.class);
-      var bridge = new LendoraLocateBridge(mapping, locates, reservations, mock(LendoraLoanService.class), codec, json, transport);
+      var bridge = new LendoraLocateBridge(mapping, locates, reservations, mock(LendoraLoanService.class), mock(LendoraReturnService.class), codec, json, transport);
       when(locates.findByLocateReferenceAndBorrowerOrganizationReference("LOC-1", "BORROWER-1"))
           .thenReturn(Optional.of(locate()));
       var request = EventEnvelope.builder().eventId(EVENT).eventType("LENDORA_RESERVATION_REQUESTED")
@@ -166,7 +168,7 @@ class LendoraLocateBridgeTest {
     try (var validation = Validation.buildDefaultValidatorFactory()) {
       var codec = new EnvelopeCodec(json, validation.getValidator(), new MessagingProperties());
       var bridge = new LendoraLocateBridge(mapping, locates, mock(LendoraReservationService.class),
-          mock(LendoraLoanService.class), codec, json, transport);
+          mock(LendoraLoanService.class), mock(LendoraReturnService.class), codec, json, transport);
       when(locates.findByLocateReferenceAndBorrowerOrganizationReference("LOC-1", "BORROWER-1"))
           .thenReturn(Optional.of(locate()));
       var event = EventEnvelope.builder().eventId(EVENT).eventType("LENDORA_LOAN_REQUESTED")
@@ -196,6 +198,42 @@ class LendoraLocateBridgeTest {
       assertEquals(EVENT, loan.path("eventId").asText());
       assertEquals(13, loan.path("data").path("reservationId").asLong());
       assertEquals(pledge.path("data").path("allocation"), loan.path("data").path("collateral").get(0));
+    }
+  }
+
+  @Test
+  void usesReturnIdentityAndPreservesTheLoanReferenceOnFix() {
+    try (var validation = Validation.buildDefaultValidatorFactory()) {
+      var codec = new EnvelopeCodec(json, validation.getValidator(), new MessagingProperties());
+      var returns = mock(LendoraReturnService.class);
+      var loans = mock(LendoraLoanService.class);
+      var bridge = new LendoraLocateBridge(mapping, locates, mock(LendoraReservationService.class),
+          loans, returns, codec, json, transport);
+      when(locates.findByLocateReferenceAndBorrowerOrganizationReference("LOC-1", "BORROWER-1"))
+          .thenReturn(Optional.of(locate()));
+      var event = EventEnvelope.builder().eventId(EVENT).eventType("LENDORA_RETURN_REQUESTED")
+          .schemaVersion(1).producerService("BORROWER").destinationService("CUSTODIAN")
+          .senderOrganizationReference("BORROWER-1").receiverOrganizationReference("CUSTODIAN-1")
+          .aggregateReference("LOC-1").correlationId("LOC-1").aggregateVersion(0L)
+          .occurredAt(REQUEST_TIME).payload(Map.of("returnId", 21, "loanId", 13, "quantity", 4)).build();
+      bridge.request(codec.encode(event), ack);
+
+      var payload = ArgumentCaptor.forClass(String.class);
+      verify(transport).send(eq("borrower.commands.v1"), eq("101"), payload.capture());
+      var command = json.readTree(payload.getValue());
+      assertEquals("RETURN_REQUESTED", command.path("type").asText());
+      assertEquals(21, command.path("referenceId").asLong());
+      assertEquals(13, command.path("data").path("loanId").asLong());
+      assertEquals(4, command.path("data").path("quantity").asLong());
+
+      byte[] lender = "LENDER-1".getBytes(StandardCharsets.UTF_8);
+      String settled = codec.json(Map.of("type", "RETURN_SETTLED", "organizationId", 101, "referenceId", 21));
+      bridge.confirmation(settled, lender, ack);
+      verify(returns).apply(json.readTree(settled), LendoraReturn.Status.SETTLED);
+      String released = codec.json(Map.of("type", "COLLATERAL_RELEASED", "organizationId", 101, "referenceId", 13));
+      bridge.confirmation(released, lender, ack);
+      verify(loans).applyCollateralRelease(json.readTree(released));
+      verify(ack, times(3)).acknowledge();
     }
   }
 

@@ -178,6 +178,65 @@ export function NewLocatePage({ modal = false, onClose, onComplete } = {}) {
   )
 }
 
+function LendoraReturnsPanel({ reference, refreshLoan }) {
+  const query = useRemote(() => locates.lendoraReturns(reference), [reference])
+  const [quantity, setQuantity] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const key = useRef(null)
+  const balance = query.data
+  const available = balance ? balance.outstandingQuantity - balance.pendingQuantity : 0
+
+  function refresh() {
+    query.reload()
+    refreshLoan()
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      key.current ??= newReference('RET')
+      await locates.submitLendoraReturn(reference, Number(quantity), key.current)
+      key.current = null
+      setQuantity('')
+      refresh()
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Panel title="Securities returns" actions={<Button variant="outline" icon={RefreshCw} onClick={refresh}>Refresh</Button>}>
+      <ApiState token={true} loading={query.loading} error={query.error} reload={refresh}>
+        {balance && <>
+          <DetailGrid data={{ ...balance, availableQuantity: available, loanStatus: balance.outstandingQuantity === 0 ? 'CLOSED' : 'ACTIVE' }}
+            fields={['loanStatus', 'outstandingQuantity', 'pendingQuantity', 'availableQuantity']} />
+          {available > 0 && (
+            <form className="resource-form" onSubmit={submit}>
+              <Field name="returnQuantity" label="Shares to return" type="number" min={1} max={available}
+                step={1} required value={quantity} onChange={event => setQuantity(event.target.value)} />
+              <FormMessage error={error} />
+              <Button type="submit" busy={busy}>Request return</Button>
+            </form>
+          )}
+          <DataTable keyField="returnId" rows={balance.entries} emptyLabel="No returns have been requested."
+            columns={[
+              { key: 'returnId', label: 'Return ID' },
+              { key: 'quantity', label: 'Quantity' },
+              { key: 'status', label: 'Status', render: value => <StatusBadge value={value} /> },
+              { key: 'decisionReference', label: 'Settlement reference or rejection reason' },
+              { key: 'requestedAt', label: 'Requested at', render: stamp },
+            ]} />
+        </>}
+      </ApiState>
+    </Panel>
+  )
+}
+
 function LendoraLoanPanel({ reference, reservation }) {
   const query = useRemote(() => locates.lendoraLoan(reference), [reference])
   const [quantity, setQuantity] = useState(String(reservation.approvedQuantity ?? ''))
@@ -205,28 +264,31 @@ function LendoraLoanPanel({ reference, reservation }) {
   }
 
   return (
-    <Panel title="Lendora loan" actions={<Button variant="outline" icon={RefreshCw} onClick={query.reload}>Refresh</Button>}>
-      <ApiState token={true} loading={query.loading} error={query.error} reload={query.reload}>
-        {query.data ? (
-          <DetailGrid data={query.data} fields={['loanId', 'status', 'quantity', 'cashCollateral',
-            'collateralStatus', 'maturityAt', 'reason', 'collateralReason']} />
-        ) : reservation.status === 'ACTIVE' ? (
-          <form className="resource-form" onSubmit={submit}>
-            <div className="form-grid">
-              <Field name="loanQuantity" label="Loan quantity" type="number" min={1} max={reservation.approvedQuantity}
-                step={1} required value={quantity} onChange={event => setQuantity(event.target.value)} />
-              <Field name="loanCashCollateral" label="Cash collateral" type="number" min="0.000001" step="0.000001"
-                required value={cashCollateral} onChange={event => setCashCollateral(event.target.value)} />
-              <Field name="loanMaturity" label="Maturity (local time)" type="datetime-local" value={maturity}
-                onChange={event => setMaturity(event.target.value)} />
-            </div>
-            <p className="info-banner">LendDesk confirms receipt of the cash collateral before settlement.</p>
-            <FormMessage error={error} />
-            <Button type="submit" busy={busy}>Submit loan request</Button>
-          </form>
-        ) : <p>An active reservation is required to submit a loan.</p>}
-      </ApiState>
-    </Panel>
+    <>
+      <Panel title="Lendora loan" actions={<Button variant="outline" icon={RefreshCw} onClick={query.reload}>Refresh</Button>}>
+        <ApiState token={true} loading={query.loading} error={query.error} reload={query.reload}>
+          {query.data ? (
+            <DetailGrid data={query.data} fields={['loanId', 'status', 'quantity', 'cashCollateral',
+              'collateralStatus', 'releasedCash', 'maturityAt', 'reason', 'collateralReason']} />
+          ) : reservation.status === 'ACTIVE' ? (
+            <form className="resource-form" onSubmit={submit}>
+              <div className="form-grid">
+                <Field name="loanQuantity" label="Loan quantity" type="number" min={1} max={reservation.approvedQuantity}
+                  step={1} required value={quantity} onChange={event => setQuantity(event.target.value)} />
+                <Field name="loanCashCollateral" label="Cash collateral" type="number" min="0.000001" step="0.000001"
+                  required value={cashCollateral} onChange={event => setCashCollateral(event.target.value)} />
+                <Field name="loanMaturity" label="Maturity (local time)" type="datetime-local" value={maturity}
+                  onChange={event => setMaturity(event.target.value)} />
+              </div>
+              <p className="info-banner">LendDesk confirms receipt of the cash collateral before settlement.</p>
+              <FormMessage error={error} />
+              <Button type="submit" busy={busy}>Submit loan request</Button>
+            </form>
+          ) : <p>An active reservation is required to submit a loan.</p>}
+        </ApiState>
+      </Panel>
+      {query.data?.status === 'SETTLED' && <LendoraReturnsPanel reference={reference} refreshLoan={query.reload} />}
+    </>
   )
 }
 

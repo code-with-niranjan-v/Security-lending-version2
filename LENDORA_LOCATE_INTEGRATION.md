@@ -13,7 +13,7 @@ FIX session crosses between the two sides.
   `integration/version2-borrower-fix` in Lendora. Keep a copy of that Lendora
   branch on the borrower machine to run its reusable FIX adapter.
 - Start MySQL and provision the base Version 2 borrower schema. The borrower
-  launcher enables Flyway for the integration and applies V013 through V015
+  launcher enables Flyway for the integration and applies V013 through V016
   before Hibernate starts. Flyway tracks them in
   `flyway_lendora_integration_history`. V015 adds missing foreign keys on
   tables created by an earlier launcher or by Hibernate. The standard
@@ -104,3 +104,21 @@ a conflict. The reservation inherits the locate deadline.
 The integration accepts one loan request per reservation. Retrying the same
 terms returns the same loan request. This workflow tracks Lendora decisions on
 the locate detail page and supports cash collateral only.
+
+
+## Return shares against a settled loan
+
+1. On the Version 2 locate detail page, open **Securities returns** under the
+   settled Lendora loan. Enter a whole-share quantity within the available
+   outstanding balance and select **Request return**.
+2. In LendDesk, open **Returns** and confirm receipt after custody confirms
+   delivery, or reject the return. Version 2 keeps pending quantities separate
+   from settled quantities, and a rejection frees the quantity for another
+   request.
+3. Refresh **Securities returns** in Version 2. A partial settlement reduces
+   the outstanding quantity. A full settlement displays the loan as closed
+   and the cash pledge shows the release when the lender confirmation arrives.
+
+V016 adds the local return history and released-cash fields automatically.
+This workflow handles voluntary securities returns. Recall-linked returns,
+margin-call-linked returns, and fee settlement remain separate workflows.

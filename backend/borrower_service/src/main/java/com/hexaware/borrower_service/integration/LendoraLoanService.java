@@ -31,7 +31,7 @@ public class LendoraLoanService {
   private final Clock clock;
 
   public record Summary(long loanId, Status status, long quantity, BigDecimal cashCollateral,
-                        CollateralStatus collateralStatus, Instant maturityAt, String reason,
+                        CollateralStatus collateralStatus, BigDecimal releasedCash, Instant maturityAt, String reason,
                         String collateralReason) {}
 
   @Transactional(readOnly = true)
@@ -111,6 +111,7 @@ public class LendoraLoanService {
     var loan = locked(confirmation);
     long version = confirmation.path("version").asLong();
     String reason = reason(confirmation, next == CollateralStatus.REJECTED);
+    if (version > 0 && version < loan.getCollateralVersion()) return;
     if (version > 0 && version == loan.getCollateralVersion()
         && next == loan.getCollateralStatus() && Objects.equals(reason, loan.getCollateralReason())) return;
     if (loan.getCollateralStatus() != CollateralStatus.PLEDGE_PENDING || version != 1
@@ -118,6 +119,21 @@ public class LendoraLoanService {
       throw new IllegalArgumentException("Invalid Lendora collateral status or version");
     }
     loan.collateral(next, version, reason);
+  }
+
+  @Transactional
+  public void applyCollateralRelease(JsonNode confirmation) {
+    var loan = locked(confirmation);
+    long version = confirmation.path("version").asLong();
+    if (version > 0 && version <= loan.getCollateralVersion()) return;
+    var field = confirmation.path("data").path("cashAmount");
+    var amount = field.isNumber() ? field.decimalValue() : BigDecimal.ZERO;
+    if (version != loan.getCollateralVersion() + 1
+        || loan.getCollateralStatus() != CollateralStatus.POSTED || amount.signum() <= 0
+        || loan.getReleasedCash().add(amount).compareTo(loan.getCashCollateral()) > 0) {
+      throw new IllegalArgumentException("Invalid Lendora cash collateral release");
+    }
+    loan.release(amount, version);
   }
 
   private LendoraLoan locked(JsonNode confirmation) {
@@ -136,6 +152,6 @@ public class LendoraLoanService {
 
   private Summary summary(LendoraLoan row) {
     return new Summary(row.getReservationId(), row.getStatus(), row.getQuantity(), row.getCashCollateral(),
-        row.getCollateralStatus(), row.getMaturityAt(), row.getReason(), row.getCollateralReason());
+        row.getCollateralStatus(), row.getReleasedCash(), row.getMaturityAt(), row.getReason(), row.getCollateralReason());
   }
 }

@@ -29,6 +29,7 @@ public class LendoraLocateBridge {
   private final LocateRequestRepository locates;
   private final LendoraReservationService reservations;
   private final LendoraLoanService loans;
+  private final LendoraReturnService returns;
   private final EnvelopeCodec codec;
   private final ObjectMapper json;
   private final EventTransport transport;
@@ -41,7 +42,8 @@ public class LendoraLocateBridge {
     EventEnvelope event = codec.decode(body);
     boolean reservation = "LENDORA_RESERVATION_REQUESTED".equals(event.getEventType());
     boolean loan = "LENDORA_LOAN_REQUESTED".equals(event.getEventType());
-    if ((reservation || loan || "LOCATE_REQUEST_SUBMITTED".equals(event.getEventType()))
+    boolean securitiesReturn = "LENDORA_RETURN_REQUESTED".equals(event.getEventType());
+    if ((reservation || loan || securitiesReturn || "LOCATE_REQUEST_SUBMITTED".equals(event.getEventType()))
         && "BORROWER".equals(event.getProducerService())
         && "CUSTODIAN".equals(event.getDestinationService())
         && mapping.borrowerReference().equals(event.getSenderOrganizationReference())
@@ -55,7 +57,12 @@ public class LendoraLocateBridge {
         throw new IllegalArgumentException("No Lendora mapping for locate " + locate.getLocateReference());
       }
       long referenceId = locate.getLocateId();
-      if (loan) {
+      if (securitiesReturn) {
+        var returnId = ((Number) event.getPayload().get("returnId")).longValue();
+        publish(event, event.getEventId(), "RETURN_REQUESTED", returnId,
+            Map.of("loanId", referenceId, "quantity", event.getPayload().get("quantity"),
+                "recallId", 0, "marginCallId", 0));
+      } else if (loan) {
         var allocation = Map.of(
             "assetType", "CASH", "quantity", 0, "cashAmount", event.getPayload().get("cashCollateral"));
         // Stage the pledge first. Both commands share the borrower Kafka key.
@@ -126,17 +133,26 @@ public class LendoraLocateBridge {
       case "COLLATERAL_REJECTED" -> LendoraLoan.CollateralStatus.REJECTED;
       default -> null;
     };
+    var returnStatus = switch (type) {
+      case "RETURN_SETTLED" -> LendoraReturn.Status.SETTLED;
+      case "RETURN_REJECTED" -> LendoraReturn.Status.REJECTED;
+      default -> null;
+    };
+    boolean collateralRelease = "COLLATERAL_RELEASED".equals(type);
     if ((approved || "LOCATE_REJECTED".equals(type) || reservationStatus != null
-        || loanStatus != null || collateralStatus != null)
+        || loanStatus != null || collateralStatus != null || returnStatus != null || collateralRelease)
         && message.path("organizationId").asLong() == mapping.organizationId()) {
       if (counterparty == null || !mapping.lenderExternalId().equals(
           new String(counterparty, java.nio.charset.StandardCharsets.UTF_8))) {
         throw new IllegalArgumentException("Confirmation has an unexpected FIX counterparty");
       }
-      if (reservationStatus != null || loanStatus != null || collateralStatus != null) {
+      if (reservationStatus != null || loanStatus != null || collateralStatus != null
+          || returnStatus != null || collateralRelease) {
         if (reservationStatus != null) reservations.apply(message, reservationStatus);
         else if (loanStatus != null) loans.applyLoan(message, loanStatus);
-        else loans.applyCollateral(message, collateralStatus);
+        else if (collateralStatus != null) loans.applyCollateral(message, collateralStatus);
+        else if (returnStatus != null) returns.apply(message, returnStatus);
+        else loans.applyCollateralRelease(message);
         acknowledgment.acknowledge();
         return;
       }

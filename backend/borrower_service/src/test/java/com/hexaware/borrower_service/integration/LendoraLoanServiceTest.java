@@ -92,4 +92,17 @@ class LendoraLoanServiceTest {
     assertEquals(CollateralStatus.POSTED, loan.getCollateralStatus());
     assertEquals(2, loan.getDecisionVersion());
   }
+  @Test
+  void recordsCashReleaseWithoutDoubleCountingReplay() {
+    var loan = new LendoraLoan(13, 7, cash, null);
+    when(loans.findLocked(13L)).thenReturn(Optional.of(loan));
+    service.applyCollateral(json.valueToTree(Map.of("referenceId", 13, "version", 1)),
+        CollateralStatus.POSTED);
+    var release = json.valueToTree(Map.of(
+        "referenceId", 13, "version", 2, "data", Map.of("cashAmount", cash)));
+    service.applyCollateralRelease(release);
+    service.applyCollateralRelease(release);
+    assertEquals(CollateralStatus.RELEASED, loan.getCollateralStatus());
+    assertEquals(cash, loan.getReleasedCash());
+  }
 }

@@ -13,11 +13,14 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class LendoraLoan {
   public enum Status { SUBMITTED, APPROVED_PENDING_SETTLEMENT, SETTLED, REJECTED }
-  public enum CollateralStatus { PLEDGE_PENDING, POSTED, REJECTED }
+  public enum CollateralStatus { PLEDGE_PENDING, POSTED, REJECTED, RELEASED }
 
   @Id private Long reservationId;
   @Column(nullable = false) private long quantity;
   @Column(nullable = false, precision = 24, scale = 6) private BigDecimal cashCollateral;
+  @Column(nullable = false, precision = 24, scale = 6)
+  @org.hibernate.annotations.ColumnDefault("0")
+  private BigDecimal releasedCash = BigDecimal.ZERO;
   private Instant maturityAt;
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 32) private Status status;
@@ -41,6 +44,12 @@ public class LendoraLoan {
     this.status = status;
     this.decisionVersion = version;
     this.reason = reason;
+  }
+
+  void release(BigDecimal amount, long version) {
+    releasedCash = releasedCash.add(amount);
+    collateralVersion = version;
+    if (releasedCash.compareTo(cashCollateral) == 0) collateralStatus = CollateralStatus.RELEASED;
   }
 
   void collateral(CollateralStatus status, long version, String reason) {
