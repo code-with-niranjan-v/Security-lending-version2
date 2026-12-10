@@ -34,9 +34,14 @@ FIX session crosses between the two sides.
   ID is the agreement's **borrower MSLA ID**.
 - Keep the two checkouts beside each other, with the Lendora checkout named
   `security-lending`. The first run creates `config/lendora-locate.yml`.
-  Fill in the lender host, borrower connection, agreement, and securities
-  once. Both the borrower service and FIX adapter read that file. Keep the
-  dates and securities in sync with the agreement in Lendora.
+  The template defaults to borrower organization ID `1`, lender external
+  ID and FIX CompID `LENDER_DEMO`, borrower FIX CompID `VERSION2_BORROWER`,
+  and currency `INR`. Local Kafka remains the default. Omitted demo
+  transport settings use the same defaults. Set the lender IP and enter
+  the real Version 2 borrower reference, active agreement reference and
+  borrower MSLA ID, dates, and security mapping once. Override the defaults
+  if your registered connection or agreement uses different values.
+  Both the borrower service and FIX adapter read the same file.
 
 ## Start the borrower
 

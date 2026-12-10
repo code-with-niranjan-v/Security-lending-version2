@@ -15,14 +15,14 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties("app.lendora-locate")
 public record LendoraLocateMapping(
     @NotBlank String borrowerReference,
-    @NotBlank String custodianReference,
+    @DefaultValue("LENDER_DEMO") @NotBlank String custodianReference,
     @NotBlank String mslaReference,
-    @Positive long organizationId,
+    @DefaultValue("1") @Positive long organizationId,
     @Positive long mslaId,
-    @NotBlank String lenderExternalId,
+    @DefaultValue("LENDER_DEMO") @NotBlank String lenderExternalId,
     @NotNull LocalDate effectiveDate,
     @NotNull LocalDate expiryDate,
-    @NotBlank String currency,
+    @DefaultValue("INR") @NotBlank String currency,
     @NotEmpty Map<@NotBlank String, @Valid Security> securities,
     @DefaultValue("sec-lending-responses") @NotBlank String responsesTopic) {
   public record Security(
