@@ -178,6 +178,58 @@ export function NewLocatePage({ modal = false, onClose, onComplete } = {}) {
   )
 }
 
+function LendoraLoanPanel({ reference, reservation }) {
+  const query = useRemote(() => locates.lendoraLoan(reference), [reference])
+  const [quantity, setQuantity] = useState(String(reservation.approvedQuantity ?? ''))
+  const [cashCollateral, setCashCollateral] = useState('')
+  const [maturity, setMaturity] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      await locates.submitLendoraLoan(reference, {
+        quantity: Number(quantity),
+        cashCollateral,
+        maturityAt: maturity ? new Date(maturity).toISOString() : null,
+      })
+      query.reload()
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Panel title="Lendora loan" actions={<Button variant="outline" icon={RefreshCw} onClick={query.reload}>Refresh</Button>}>
+      <ApiState token={true} loading={query.loading} error={query.error} reload={query.reload}>
+        {query.data ? (
+          <DetailGrid data={query.data} fields={['loanId', 'status', 'quantity', 'cashCollateral',
+            'collateralStatus', 'maturityAt', 'reason', 'collateralReason']} />
+        ) : reservation.status === 'ACTIVE' ? (
+          <form className="resource-form" onSubmit={submit}>
+            <div className="form-grid">
+              <Field name="loanQuantity" label="Loan quantity" type="number" min={1} max={reservation.approvedQuantity}
+                step={1} required value={quantity} onChange={event => setQuantity(event.target.value)} />
+              <Field name="loanCashCollateral" label="Cash collateral" type="number" min="0.000001" step="0.000001"
+                required value={cashCollateral} onChange={event => setCashCollateral(event.target.value)} />
+              <Field name="loanMaturity" label="Maturity (local time)" type="datetime-local" value={maturity}
+                onChange={event => setMaturity(event.target.value)} />
+            </div>
+            <p className="info-banner">LendDesk confirms receipt of the cash collateral before settlement.</p>
+            <FormMessage error={error} />
+            <Button type="submit" busy={busy}>Submit loan request</Button>
+          </form>
+        ) : <p>An active reservation is required to submit a loan.</p>}
+      </ApiState>
+    </Panel>
+  )
+}
+
 function LendoraReservationPanel({ locate, expired }) {
   const { locateReference, approvedQuantity, expiryTime } = locate
   const query = useRemote(() => locates.reservation(locateReference), [locateReference])
@@ -201,20 +253,24 @@ function LendoraReservationPanel({ locate, expired }) {
   }
 
   return (
-    <Panel title="Lendora reservation" actions={<Button variant="outline" icon={RefreshCw} onClick={query.reload}>Refresh</Button>}>
-      <ApiState token={true} loading={query.loading} error={query.error} reload={query.reload}>
-        {query.data ? (
-          <DetailGrid data={query.data} fields={['reservationId', 'status', 'requestedQuantity', 'approvedQuantity', 'expiresAt', 'reason']} />
-        ) : canReserve ? (
-          <form className="resource-form" onSubmit={submit}>
-            <Field name="reservationQuantity" label="Quantity to reserve" type="number" min={1} max={approvedQuantity} step={1}
-              required value={quantity} onChange={event => setQuantity(event.target.value)} />
-            <FormMessage error={error} />
-            <Button type="submit" busy={busy}>Request reservation</Button>
-          </form>
-        ) : <p>The locate has expired.</p>}
-      </ApiState>
-    </Panel>
+    <>
+      <Panel title="Lendora reservation" actions={<Button variant="outline" icon={RefreshCw} onClick={query.reload}>Refresh</Button>}>
+        <ApiState token={true} loading={query.loading} error={query.error} reload={query.reload}>
+          {query.data ? (
+            <DetailGrid data={query.data} fields={['reservationId', 'status', 'requestedQuantity', 'approvedQuantity', 'expiresAt', 'reason']} />
+          ) : canReserve ? (
+            <form className="resource-form" onSubmit={submit}>
+              <Field name="reservationQuantity" label="Quantity to reserve" type="number" min={1} max={approvedQuantity} step={1}
+                required value={quantity} onChange={event => setQuantity(event.target.value)} />
+              <FormMessage error={error} />
+              <Button type="submit" busy={busy}>Request reservation</Button>
+            </form>
+          ) : <p>The locate has expired.</p>}
+        </ApiState>
+      </Panel>
+      {query.data && query.data.approvedQuantity != null &&
+        <LendoraLoanPanel reference={locateReference} reservation={query.data} />}
+    </>
   )
 }
 

@@ -79,8 +79,9 @@ public class LendoraReservationService {
     long version = message.path("version").asLong();
     var reservation = reservations.findLocked(referenceId)
         .orElseThrow(() -> new IllegalArgumentException("Unknown Lendora reservation " + referenceId));
+    boolean restored = "RESERVATION_UPDATED".equals(message.path("type").asText());
     Long approved = switch (next) {
-      case ACTIVE -> message.path("data").path("quantity").asLong();
+      case ACTIVE -> restored ? reservation.getApprovedQuantity() : Long.valueOf(message.path("data").path("quantity").asLong());
       case EXPIRED, RELEASED -> reservation.getApprovedQuantity();
       default -> null;
     };
@@ -92,8 +93,12 @@ public class LendoraReservationService {
       throw new IllegalArgumentException("Conflicting Lendora reservation decision");
     }
     boolean valid = switch (next) {
-      case ACTIVE -> reservation.getStatus() == Status.REQUESTED && approved > 0
-          && approved <= reservation.getRequestedQuantity();
+      case ACTIVE -> restored
+          ? reservation.getStatus() == Status.ACTIVE && approved != null
+              && "ACTIVE".equals(message.path("data").path("status").asText())
+              && message.path("data").path("remainingQuantity").asLong() == approved
+          : reservation.getStatus() == Status.REQUESTED && approved > 0
+              && approved <= reservation.getRequestedQuantity();
       case REJECTED -> reservation.getStatus() == Status.REQUESTED && !reason.isBlank() && reason.length() <= 500;
       case EXPIRED, RELEASED -> reservation.getStatus() == Status.ACTIVE;
       default -> false;
@@ -104,7 +109,7 @@ public class LendoraReservationService {
     reservation.decide(next, version, approved, reason);
   }
 
-  private LocateRequest owned(Authentication authentication, String reference) {
+  LocateRequest owned(Authentication authentication, String reference) {
     var borrower = validator.requireBorrower(authentication);
     var locate = locates.findByLocateReferenceAndBorrowerOrganizationReference(
         reference, borrower.getOrganizationReference()).orElseThrow(() -> BorrowerException.missing("Locate not found"));

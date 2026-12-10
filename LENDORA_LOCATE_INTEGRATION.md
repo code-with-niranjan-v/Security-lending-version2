@@ -1,7 +1,7 @@
 # Version 2 borrower with Lendora lender
 
-This integration handles locates and inventory reservations for one
-configured borrower and MSLA. Version 2 retains its own borrower service,
+This integration handles locates, reservations, and cash-collateralized loan
+requests for one configured borrower and MSLA. Version 2 retains its own borrower service,
 MySQL borrower database and Kafka broker. Deploy just the Lendora FIX adapter
 beside Version 2, using its own local PostgreSQL `borrower_fix_db`. The
 Lendora lender machine uses its own Kafka and PostgreSQL databases. Only the
@@ -13,8 +13,9 @@ FIX session crosses between the two sides.
   `integration/version2-borrower-fix` in Lendora. Keep a copy of that Lendora
   branch on the borrower machine to run its reusable FIX adapter.
 - Start the borrower MySQL database using the Version 2 borrower schema and
-  apply `db/migrations/013_lendora_locate_reservations.sql` to add the
-  reservation status table.
+  apply `db/migrations/013_lendora_locate_reservations.sql` followed by
+  `db/migrations/014_lendora_reservation_loans.sql` to add the local
+  reservation and loan status tables.
   Create the local PostgreSQL `borrower_fix_db` using the adapter's normal
   database credentials or supply your own Spring datasource overrides.
 - Start the borrower-side Kafka and create `sec-lending-requests`,
@@ -82,5 +83,22 @@ borrower API and FIX logon before starting the UI.
 
 A locate has one reservation. Repeating the same request returns the original
 reservation, and requesting a different quantity for the same locate returns
-a conflict. The reservation inherits the locate deadline. Cross-repo loan
-submission is a separate workflow.
+a conflict. The reservation inherits the locate deadline.
+
+## Submit a loan against an active reservation
+
+1. Refresh the approved locate's reservation panel and enter the loan quantity,
+   cash collateral in the MSLA currency, and an optional maturity.
+2. Select **Submit loan request**. Version 2 sends a cash pledge followed by
+   the loan request on the existing FIX command path. Use an MSLA that allows
+   cash collateral. The pledge records the requested collateral and leaves
+   funds movement to the existing custody process.
+3. In LendDesk, approve the loan or reject it. For an approved loan, confirm
+   the cash collateral receipt once verified and confirm loan settlement.
+   Lendora checks collateral coverage before settling.
+4. Refresh the **Lendora loan** panel in Version 2 to see approval, rejection,
+   settlement, and the separately tracked cash pledge status.
+
+The integration accepts one loan request per reservation. Retrying the same
+terms returns the same loan request. This workflow tracks Lendora decisions on
+the locate detail page and supports cash collateral only.

@@ -28,6 +28,7 @@ public class LendoraLocateBridge {
   private final LendoraLocateMapping mapping;
   private final LocateRequestRepository locates;
   private final LendoraReservationService reservations;
+  private final LendoraLoanService loans;
   private final EnvelopeCodec codec;
   private final ObjectMapper json;
   private final EventTransport transport;
@@ -39,7 +40,8 @@ public class LendoraLocateBridge {
   public void request(String body, Acknowledgment acknowledgment) {
     EventEnvelope event = codec.decode(body);
     boolean reservation = "LENDORA_RESERVATION_REQUESTED".equals(event.getEventType());
-    if ((reservation || "LOCATE_REQUEST_SUBMITTED".equals(event.getEventType()))
+    boolean loan = "LENDORA_LOAN_REQUESTED".equals(event.getEventType());
+    if ((reservation || loan || "LOCATE_REQUEST_SUBMITTED".equals(event.getEventType()))
         && "BORROWER".equals(event.getProducerService())
         && "CUSTODIAN".equals(event.getDestinationService())
         && mapping.borrowerReference().equals(event.getSenderOrganizationReference())
@@ -52,24 +54,47 @@ public class LendoraLocateBridge {
           || security == null) {
         throw new IllegalArgumentException("No Lendora mapping for locate " + locate.getLocateReference());
       }
-      var data = reservation
-          ? Map.of("locateId", locate.getLocateId(), "quantity", event.getPayload().get("quantity"))
-          : Map.of("agreementId", mapping.mslaId(), "securityId", security.lenderId(),
-              "quantity", locate.getQuantity(),
-              "expiresAt", locate.getRequestTime().plus(Duration.ofHours(24)).toString());
-      var command = Map.of(
-          "eventId", event.getEventId(),
-          "type", reservation ? "RESERVATION_REQUESTED" : "LOCATE_REQUESTED",
-          "organizationId", mapping.organizationId(),
-          "referenceId", locate.getLocateId(),
-          "occurredAt", event.getOccurredAt().toString(),
-          "destination", "COUNTERPARTY",
-          "mslaId", mapping.mslaId(),
-          "lenderExternalId", mapping.lenderExternalId(),
-          "data", data);
-      transport.send("borrower.commands.v1", Long.toString(mapping.organizationId()), codec.json(command));
+      long referenceId = locate.getLocateId();
+      if (loan) {
+        var allocation = Map.of(
+            "assetType", "CASH", "quantity", 0, "cashAmount", event.getPayload().get("cashCollateral"));
+        // Stage the pledge first. Both commands share the borrower Kafka key.
+        publish(event, event.getEventId() + ":pledge", "COLLATERAL_PLEDGE_REQUESTED", referenceId,
+            Map.of("positionId", referenceId, "allocation", allocation));
+        var data = new LinkedHashMap<String, Object>();
+        data.put("reservationId", referenceId);
+        data.put("quantity", event.getPayload().get("quantity"));
+        data.put("collateral", java.util.List.of(allocation));
+        if (event.getPayload().containsKey("maturityAt")) {
+          data.put("maturityAt", event.getPayload().get("maturityAt"));
+        }
+        publish(event, event.getEventId(), "LOAN_REQUESTED", referenceId, data);
+      } else if (reservation) {
+        publish(event, event.getEventId(), "RESERVATION_REQUESTED", referenceId,
+            Map.of("locateId", referenceId, "quantity", event.getPayload().get("quantity")));
+      } else {
+        publish(event, event.getEventId(), "LOCATE_REQUESTED", referenceId,
+            Map.of("agreementId", mapping.mslaId(), "securityId", security.lenderId(),
+                "quantity", locate.getQuantity(),
+                "expiresAt", locate.getRequestTime().plus(Duration.ofHours(24)).toString()));
+      }
     }
     acknowledgment.acknowledge();
+  }
+
+  private void publish(EventEnvelope event, String eventId, String type, long referenceId,
+                       Map<String, ?> data) {
+    var command = Map.of(
+        "eventId", eventId,
+        "type", type,
+        "organizationId", mapping.organizationId(),
+        "referenceId", referenceId,
+        "occurredAt", event.getOccurredAt().toString(),
+        "destination", "COUNTERPARTY",
+        "mslaId", mapping.mslaId(),
+        "lenderExternalId", mapping.lenderExternalId(),
+        "data", data);
+    transport.send("borrower.commands.v1", Long.toString(mapping.organizationId()), codec.json(command));
   }
 
   @KafkaListener(
@@ -84,20 +109,34 @@ public class LendoraLocateBridge {
     String type = message.path("type").asText();
     boolean approved = "LOCATE_APPROVED".equals(type);
     var reservationStatus = switch (type) {
-      case "RESERVATION_CONFIRMED" -> LendoraReservation.Status.ACTIVE;
+      case "RESERVATION_CONFIRMED", "RESERVATION_UPDATED" -> LendoraReservation.Status.ACTIVE;
       case "RESERVATION_REJECTED" -> LendoraReservation.Status.REJECTED;
       case "RESERVATION_EXPIRED" -> LendoraReservation.Status.EXPIRED;
       case "RESERVATION_RELEASED" -> LendoraReservation.Status.RELEASED;
       default -> null;
     };
-    if ((approved || "LOCATE_REJECTED".equals(type) || reservationStatus != null)
+    var loanStatus = switch (type) {
+      case "LOAN_APPROVED" -> LendoraLoan.Status.APPROVED_PENDING_SETTLEMENT;
+      case "LOAN_SETTLED" -> LendoraLoan.Status.SETTLED;
+      case "LOAN_REJECTED" -> LendoraLoan.Status.REJECTED;
+      default -> null;
+    };
+    var collateralStatus = switch (type) {
+      case "COLLATERAL_PLEDGED" -> LendoraLoan.CollateralStatus.POSTED;
+      case "COLLATERAL_REJECTED" -> LendoraLoan.CollateralStatus.REJECTED;
+      default -> null;
+    };
+    if ((approved || "LOCATE_REJECTED".equals(type) || reservationStatus != null
+        || loanStatus != null || collateralStatus != null)
         && message.path("organizationId").asLong() == mapping.organizationId()) {
       if (counterparty == null || !mapping.lenderExternalId().equals(
           new String(counterparty, java.nio.charset.StandardCharsets.UTF_8))) {
         throw new IllegalArgumentException("Confirmation has an unexpected FIX counterparty");
       }
-      if (reservationStatus != null) {
-        reservations.apply(message, reservationStatus);
+      if (reservationStatus != null || loanStatus != null || collateralStatus != null) {
+        if (reservationStatus != null) reservations.apply(message, reservationStatus);
+        else if (loanStatus != null) loans.applyLoan(message, loanStatus);
+        else loans.applyCollateral(message, collateralStatus);
         acknowledgment.acknowledge();
         return;
       }
