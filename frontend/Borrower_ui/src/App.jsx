@@ -6,6 +6,7 @@ import { RequestsPage, NewRequestPage, RequestDetailPage, EligibleMslaPage, Coll
 import { ContractPortfolioPage, ContractDetailPage, SettlementPage, CashCollateralPage } from './pages/Contracts'
 import { MarginPage, ReturnsPage, FeesPage, ReleasesPage, ActivityPage } from './pages/Operations'
 import AuthPage from './pages/AuthPage'
+import LendoraSetupPage from './pages/LendoraSetupPage'
 import { GlossaryPage } from './pages/Misc'
 import CustodianLinkPage from './pages/CustodianLinkPage'
 import CashAccountPage from './pages/CashAccountPage'
@@ -17,6 +18,14 @@ import { useApp } from './hooks/useApp'
 /** Borrower-only routes; no Custodian writes, loan approve/reject or settlement simulation. */
 export default function App() {
   const { token } = useApp()
+  const setupPhase = import.meta.env.VITE_LENDORA_SETUP_PHASE
+  if (setupPhase === 'signup' || setupPhase === 'offer') {
+    return <Routes>
+      <Route path="auth" element={token ? <Navigate replace to="/" /> : <AuthPage />} />
+      <Route path="/" element={token ? <LendoraSetupPage phase={setupPhase} /> : <Navigate replace to="/auth" />} />
+      <Route path="*" element={<Navigate replace to="/" />} />
+    </Routes>
+  }
 
   return (
     <Routes>

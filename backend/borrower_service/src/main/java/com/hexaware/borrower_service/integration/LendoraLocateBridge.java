@@ -38,6 +38,19 @@ public class LendoraLocateBridge {
       containerFactory = "messagingListenerFactory")
   public void request(String body, Acknowledgment acknowledgment) {
     EventEnvelope event = codec.decode(body);
+    if ("LENDORA_AGREEMENT_ACCEPTED".equals(event.getEventType())
+        && "BORROWER".equals(event.getProducerService())
+        && "CUSTODIAN".equals(event.getDestinationService())
+        && mapping.borrowerReference().equals(event.getSenderOrganizationReference())
+        && mapping.custodianReference().equals(event.getReceiverOrganizationReference())) {
+      long agreementId = ((Number) event.getPayload().get("lenderAgreementId")).longValue();
+      if (agreementId != mapping.mslaId()) {
+        throw new IllegalArgumentException("Agreement acceptance does not match the lender mapping");
+      }
+      publish(event, event.getEventId(), "AGREEMENT_ACCEPTED", mapping.mslaId(), event.getPayload());
+      acknowledgment.acknowledge();
+      return;
+    }
     boolean reservation = "LENDORA_RESERVATION_REQUESTED".equals(event.getEventType());
     boolean loan = "LENDORA_LOAN_REQUESTED".equals(event.getEventType());
     boolean securitiesReturn = "LENDORA_RETURN_REQUESTED".equals(event.getEventType());

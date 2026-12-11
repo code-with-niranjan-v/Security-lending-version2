@@ -22,6 +22,11 @@ public class CustodianMslaClient {
   private static final ParameterizedTypeReference<List<BorrowerEligibleMslaResponse>> LIST_TYPE =
       new ParameterizedTypeReference<>() {};
 
+  @org.springframework.beans.factory.annotation.Value("${app.lendora-locate.offer-id:0}")
+  private long offeredAgreementId;
+  @org.springframework.beans.factory.annotation.Value("${version2.lender-directory-host:}")
+  private String lenderDirectoryHost = "";
+
   private final RestClient restClient;
   private final ObjectProvider<LendoraLocateMapping> integration;
 
@@ -33,6 +38,7 @@ public class CustodianMslaClient {
   }
 
   public List<BorrowerEligibleMslaResponse> eligible(Authentication authentication) {
+    if (offeredAgreementId > 0) return List.of();
     var mapping = integration.getIfAvailable();
     if (mapping != null) {
       if (!(authentication instanceof LocalUserAuthentication user)
@@ -47,6 +53,7 @@ public class CustodianMslaClient {
           "ACTIVE", mapping.currency(), mapping.securities().values().stream()
               .map(LendoraLocateMapping.Security::assetType).distinct().toList(), Map.of()));
     }
+    if (!lenderDirectoryHost.isBlank()) return List.of();
     try {
       List<BorrowerEligibleMslaResponse> result =
           restClient
@@ -66,7 +73,7 @@ public class CustodianMslaClient {
 
   public BorrowerEligibleMslaResponse require(
       Authentication authentication, String reference) {
-    if (integration.getIfAvailable() != null) {
+    if (integration.getIfAvailable() != null || !lenderDirectoryHost.isBlank()) {
       return eligible(authentication).stream().filter(msla -> msla.mslaReference().equals(reference))
           .findFirst().orElseThrow(() -> BorrowerException.conflict("MSLA is not mapped for this borrower"));
     }

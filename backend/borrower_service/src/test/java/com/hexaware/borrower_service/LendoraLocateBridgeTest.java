@@ -237,6 +237,30 @@ class LendoraLocateBridgeTest {
     }
   }
 
+  @Test
+  void acceptsTheMappedLenderOfferWithoutALocate() {
+    try (var validation = Validation.buildDefaultValidatorFactory()) {
+      var codec = new EnvelopeCodec(json, validation.getValidator(), new MessagingProperties());
+      var bridge = new LendoraLocateBridge(mapping, locates, mock(LendoraReservationService.class),
+          mock(LendoraLoanService.class), mock(LendoraReturnService.class), codec, json, transport);
+      var request = EventEnvelope.builder().eventId(EVENT).eventType("LENDORA_AGREEMENT_ACCEPTED")
+          .schemaVersion(1).producerService("BORROWER").destinationService("CUSTODIAN")
+          .senderOrganizationReference("BORROWER-1").receiverOrganizationReference("CUSTODIAN-1")
+          .aggregateReference("LENDORA-MSLA-201").correlationId("LENDORA-MSLA-201").aggregateVersion(0L)
+          .occurredAt(REQUEST_TIME).payload(Map.of("lenderAgreementId", 201)).build();
+      bridge.request(codec.encode(request), ack);
+
+      var payload = ArgumentCaptor.forClass(String.class);
+      verify(transport).send(eq("borrower.commands.v1"), eq("101"), payload.capture());
+      var command = json.readTree(payload.getValue());
+      assertEquals("AGREEMENT_ACCEPTED", command.path("type").asText());
+      assertEquals(201, command.path("referenceId").asLong());
+      assertEquals(201, command.path("data").path("lenderAgreementId").asLong());
+      verify(ack).acknowledge();
+      verifyNoInteractions(locates);
+    }
+  }
+
   private LocateRequest locate() {
     return LocateRequest.builder().locateId(13L).locateReference("LOC-1")
         .borrowerOrganizationReference("BORROWER-1").custodianOrganizationReference("CUSTODIAN-1")

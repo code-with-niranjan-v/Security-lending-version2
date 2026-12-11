@@ -7,6 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $onboardingOnly = [bool]$SignupOnly
+$offerPending = $false
 if ($SignupOnly -and -not [string]::IsNullOrWhiteSpace($IntegrationConfig)) {
     throw 'Use -SignupOnly without a manual integration YAML.'
 }
@@ -77,6 +78,11 @@ if ([string]::IsNullOrWhiteSpace($IntegrationConfig)) {
             currency = $mapping.currency
             securities = $securities
         }}}
+        if ($mapping.offeredAgreementId) {
+            $offerPending = $true
+            $configData.app['lendora-locate']['offer-id'] = $mapping.offeredAgreementId
+            $configData.app['lendora-locate']['offer-terms-json'] = $mapping.offerTerms | ConvertTo-Json -Depth 12 -Compress
+        }
         $IntegrationConfig = Join-Path $PSScriptRoot 'config/lendora-locate.generated.yml'
         [IO.File]::WriteAllText($IntegrationConfig, ($configData | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
     }
@@ -158,6 +164,7 @@ if (-not $onboardingOnly) {
 } else {
     $env:VITE_LENDORA_LOCATE_INTEGRATION = 'false'
 }
+$env:VITE_LENDORA_SETUP_PHASE = if ($onboardingOnly) { 'signup' } elseif ($offerPending) { 'offer' } else { '' }
 Start-ServiceWindow 'Version 2 Borrower UI' $ui 'call npm.cmd run dev -- --host 127.0.0.1 --strictPort'
 Wait-Ready 'Version 2 Borrower UI' {
     (Invoke-WebRequest -Uri 'http://127.0.0.1:5174/' -UseBasicParsing -TimeoutSec 4).StatusCode -eq 200

@@ -69,9 +69,11 @@ partition leaders, then waits for the borrower API and FIX logon.
    In LendDesk, open **Borrowers & Counterparties → Add borrower**. The
    picker updates every five seconds while open. Select the Version 2
    organization and choose **Add borrower**.
-3. Set up the active MSLA on that connection and provision lender inventory.
-   Close the borrower API and UI windows, then run
-   `start-lendora-borrower.cmd` again to start FIX and lending workflows.
+3. Send the MSLA offer from LendDesk. Close the borrower API and UI windows,
+   then run `start-lendora-borrower.cmd` to open the offer for review.
+4. Sign in, review the terms, and choose **Accept agreement**. When LendDesk
+   shows the agreement as Active, provision lender inventory if needed and
+   restart the borrower to load the lending workspace.
 
 The lender picker shows active Version 2 organizations and saves the selected
 organization reference on the connection. Each configured FIX route can
