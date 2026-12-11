@@ -12,7 +12,6 @@ import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.messaging.handler.annotation.Header;
@@ -22,7 +21,6 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 @RequiredArgsConstructor
-@EnableConfigurationProperties(LendoraLocateMapping.class)
 @ConditionalOnProperty(name = "app.lendora-locate.enabled", havingValue = "true")
 public class LendoraLocateBridge {
   private final LendoraLocateMapping mapping;

@@ -13,3 +13,5 @@ app-logs/
 *.zip
 
 /config/lendora-locate.yml
+/config/lendora-borrower.psd1
+/config/lendora-locate.generated.yml

@@ -6,11 +6,46 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($IntegrationConfig)) {
-    $IntegrationConfig = Join-Path $PSScriptRoot 'config/lendora-locate.yml'
-    if (-not (Test-Path -LiteralPath $IntegrationConfig)) {
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'config/lendora-locate.example.yml') -Destination $IntegrationConfig
-        throw "Created $IntegrationConfig. Fill in your lender and borrower mapping once, then rerun start-lendora-borrower.cmd."
+    $settingsPath = Join-Path $PSScriptRoot 'config/lendora-borrower.psd1'
+    if (-not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'config/lendora-borrower.example.psd1') -Destination $settingsPath
+        Write-Host "Created $settingsPath with the default lender address."
     }
+    $settings = Import-PowerShellDataFile -LiteralPath $settingsPath
+    $lenderHost = $settings.LenderHost
+    if ($lenderHost -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') {
+        throw "Set LenderHost to the lender IP or hostname in $settingsPath."
+    }
+    try {
+        $mapping = Invoke-RestMethod -Uri "http://${lenderHost}:8084/internal/version2/locate-mapping" -TimeoutSec 10
+    } catch {
+        throw "Cannot load the integration mapping from ${lenderHost}:8084. Start the updated lender and check its logs, borrower host, and active MSLA. $($_.Exception.Message)"
+    }
+    $securities = @{}
+    foreach ($entry in $mapping.securities.PSObject.Properties) {
+        $row = $entry.Value
+        $securities["[$($entry.Name)]"] = @{
+            'lender-id' = $row.lenderId
+            symbol = $row.symbol
+            name = $row.name
+            'asset-type' = $row.assetType
+        }
+    }
+    $configData = @{app = @{'lendora-locate' = @{
+        'lender-fix-host' = $lenderHost
+        'borrower-fix-comp-id' = $mapping.borrowerFixCompId
+        'organization-id' = $mapping.organizationId
+        'lender-external-id' = $mapping.lenderExternalId
+        'custodian-reference' = $mapping.lenderExternalId
+        'msla-id' = $mapping.mslaId
+        'msla-reference' = $mapping.mslaReference
+        'effective-date' = $mapping.effectiveDate
+        'expiry-date' = $mapping.expiryDate
+        currency = $mapping.currency
+        securities = $securities
+    }}}
+    $IntegrationConfig = Join-Path $PSScriptRoot 'config/lendora-locate.generated.yml'
+    [IO.File]::WriteAllText($IntegrationConfig, ($configData | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
 }
 if ([string]::IsNullOrWhiteSpace($LendoraRepository)) {
     $LendoraRepository = Join-Path (Split-Path -Parent $PSScriptRoot) 'security-lending'

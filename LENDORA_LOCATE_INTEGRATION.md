@@ -33,15 +33,11 @@ FIX session crosses between the two sides.
   borrower organization ID on the Lendora connection, and the numeric MSLA
   ID is the agreement's **borrower MSLA ID**.
 - Keep the two checkouts beside each other, with the Lendora checkout named
-  `security-lending`. The first run creates `config/lendora-locate.yml`.
-  The template defaults to borrower organization ID `1`, lender external
-  ID and FIX CompID `LENDER_DEMO`, borrower FIX CompID `VERSION2_BORROWER`,
-  and currency `INR`. Local Kafka remains the default. Omitted demo
-  transport settings use the same defaults. Set the lender IP and enter
-  the real Version 2 borrower reference, active agreement reference and
-  borrower MSLA ID, dates, and security mapping once. Override the defaults
-  if your registered connection or agreement uses different values.
-  Both the borrower service and FIX adapter read the same file.
+  `security-lending`. Provision one active borrower organization in the local
+  Version 2 borrower database.
+- On automatic startup, the lender returns the mapping for the configured
+  borrower connection. That connection needs one effective MSLA with a
+  borrower MSLA ID and lender inventory with unique ISINs in one currency.
 
 ## Start the borrower
 
@@ -52,13 +48,16 @@ Then run from the Version 2 checkout in Windows Command Prompt.
 start-lendora-borrower.cmd
 ```
 
-For a nonstandard directory layout, the launcher also accepts the config
-file and Lendora checkout as its two positional arguments. The borrower
-Kafka defaults to `localhost:9092`. Open the Borrower UI at
-`http://localhost:5174`. The launcher uses
-the default borrower backend port `8082` for the UI proxy. It checks for
-the local Kafka topics and partition leaders first, then waits for the
-borrower API and FIX logon before starting the UI.
+The lender defaults to `10.4.0.138`. If its IP changes, edit only
+`LenderHost` in `config/lendora-borrower.psd1`, which the launcher creates
+on first run. The lender supplies the MSLA reference, lender security IDs,
+and FIX routing values. Version 2 finds the borrower reference in its own
+database. Use an explicit YAML and Lendora checkout path as the two
+positional arguments for an existing manual or multi-organization setup.
+
+The borrower Kafka defaults to `localhost:9092`. Open the Borrower UI at
+`http://localhost:5174`. The launcher checks the local Kafka topics and
+partition leaders, then waits for the borrower API and FIX logon.
 
 ## Verify the locate flow
 
