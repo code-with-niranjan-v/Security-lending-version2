@@ -5,6 +5,23 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($LendoraRepository)) {
+    $LendoraRepository = Join-Path (Split-Path -Parent $PSScriptRoot) 'security-lending'
+}
+if (-not (Test-Path -LiteralPath $LendoraRepository -PathType Container)) {
+    throw "Lendora checkout missing at $LendoraRepository. Place it beside this repo or pass its path with -LendoraRepository."
+}
+$lendora = (Resolve-Path -LiteralPath $LendoraRepository).Path
+$adapter = Join-Path $lendora 'fix-adapter-service'
+$profile = Join-Path $adapter 'src/main/resources/application-version2-locate.properties'
+$probe = Join-Path $lendora 'scripts/CheckSplitKafka.java'
+$libs = Join-Path $lendora 'kafka-ui-portal/kafka_2.13-4.4.0/libs'
+foreach ($file in $profile, $probe, (Join-Path $libs 'kafka-clients-4.4.0.jar')) {
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        throw "Missing $file. On the borrower machine, update the security-lending checkout to integration/version2-borrower-fix. These files are included in that Git branch."
+    }
+}
+
 if ([string]::IsNullOrWhiteSpace($IntegrationConfig)) {
     $settingsPath = Join-Path $PSScriptRoot 'config/lendora-borrower.psd1'
     if (-not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) {
@@ -47,25 +64,9 @@ if ([string]::IsNullOrWhiteSpace($IntegrationConfig)) {
     $IntegrationConfig = Join-Path $PSScriptRoot 'config/lendora-locate.generated.yml'
     [IO.File]::WriteAllText($IntegrationConfig, ($configData | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
 }
-if ([string]::IsNullOrWhiteSpace($LendoraRepository)) {
-    $LendoraRepository = Join-Path (Split-Path -Parent $PSScriptRoot) 'security-lending'
-}
-if (-not (Test-Path -LiteralPath $LendoraRepository -PathType Container)) {
-    throw "Lendora checkout missing at $LendoraRepository. Place it beside this repo or pass its path as the second argument."
-}
 $config = Get-Item -LiteralPath $IntegrationConfig
 if ($config.PSIsContainer -or $config.Extension -notin '.yml', '.yaml') {
     throw 'Provide a Version 2 integration YAML file.'
-}
-$lendora = (Resolve-Path -LiteralPath $LendoraRepository).Path
-$adapter = Join-Path $lendora 'fix-adapter-service'
-$profile = Join-Path $adapter 'src/main/resources/application-version2-locate.properties'
-$probe = Join-Path $lendora 'scripts/CheckSplitKafka.java'
-$libs = Join-Path $lendora 'kafka-ui-portal/kafka_2.13-4.4.0/libs'
-if (-not (Test-Path -LiteralPath $profile -PathType Leaf) -or
-    -not (Test-Path -LiteralPath $probe -PathType Leaf) -or
-    -not (Test-Path -LiteralPath $libs -PathType Container)) {
-    throw 'Use the Lendora integration/version2-borrower-fix checkout with its bundled Kafka libraries.'
 }
 $bootstrap = $env:KAFKA_BOOTSTRAP_SERVERS
 if ([string]::IsNullOrWhiteSpace($bootstrap)) { $bootstrap = 'localhost:9092' }
