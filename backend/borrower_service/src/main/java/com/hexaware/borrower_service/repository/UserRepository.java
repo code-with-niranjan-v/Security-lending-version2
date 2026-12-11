@@ -20,6 +20,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
   List<String> findDistinctOrganizationReferencesByStatus(
       @org.springframework.data.repository.query.Param("status") UserStatus status);
 
+  Optional<User> findFirstByOrganizationReferenceAndStatusOrderByUserIdAsc(
+      String organizationReference, UserStatus status);
+
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select user from User user where user.userId = :userId")
   Optional<User> findLockedByUserId(Long userId);

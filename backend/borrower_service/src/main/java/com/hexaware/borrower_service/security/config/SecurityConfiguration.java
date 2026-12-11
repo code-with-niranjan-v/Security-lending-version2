@@ -26,6 +26,8 @@ public class SecurityConfiguration {
         .authorizeHttpRequests(
             requests ->
                 requests
+                    .requestMatchers(org.springframework.http.HttpMethod.GET, "/internal/version2/borrower-organization")
+                    .permitAll()
                     .requestMatchers("/actuator/health", "/actuator/prometheus")
                     .permitAll()
                     .requestMatchers("/actuator/**")

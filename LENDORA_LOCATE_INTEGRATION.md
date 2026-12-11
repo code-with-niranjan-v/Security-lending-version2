@@ -33,8 +33,8 @@ FIX session crosses between the two sides.
   borrower organization ID on the Lendora connection, and the numeric MSLA
   ID is the agreement's **borrower MSLA ID**.
 - Keep the two checkouts beside each other, with the Lendora checkout named
-  `security-lending`. Provision one active borrower organization in the local
-  Version 2 borrower database.
+  `security-lending`. The borrower backend receives directory requests from
+  the configured lender IP on TCP `8082`.
 - On automatic startup, the lender returns the mapping for the configured
   borrower connection. That connection needs one effective MSLA with a
   borrower MSLA ID and lender inventory with unique ISINs in one currency.
@@ -58,6 +58,24 @@ positional arguments for an existing manual or multi-organization setup.
 The borrower Kafka defaults to `localhost:9092`. Open the Borrower UI at
 `http://localhost:5174`. The launcher checks the local Kafka topics and
 partition leaders, then waits for the borrower API and FIX logon.
+
+## Add a Version 2 borrower in LendDesk
+
+1. Start the lender, then run `start-lendora-borrower.cmd`. If the lender has
+   no usable agreement mapping, the launcher opens the borrower API and UI
+   in signup mode. You can also select that mode explicitly with
+   `start-lendora-borrower.cmd -SignupOnly` for a fresh borrower database.
+2. At `http://localhost:5174`, sign up with the borrower organization name.
+   In LendDesk, open **Borrowers & Counterparties → Add borrower**. The
+   picker updates every five seconds while open. Select the Version 2
+   organization and choose **Add borrower**.
+3. Set up the active MSLA on that connection and provision lender inventory.
+   Close the borrower API and UI windows, then run
+   `start-lendora-borrower.cmd` again to start FIX and lending workflows.
+
+The lender picker shows active Version 2 organizations and saves the selected
+organization reference on the connection. Each configured FIX route can
+link one borrower organization. Login credentials stay in Version 2.
 
 ## Verify the locate flow
 

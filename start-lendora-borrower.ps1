@@ -1,10 +1,15 @@
 param(
     [Parameter(Position = 0)][string]$IntegrationConfig,
     [Parameter(Position = 1)][string]$LendoraRepository,
-    [ValidateRange(10, 1800)][int]$StartupTimeoutSeconds = 240
+    [ValidateRange(10, 1800)][int]$StartupTimeoutSeconds = 240,
+    [switch]$SignupOnly
 )
 
 $ErrorActionPreference = 'Stop'
+$onboardingOnly = [bool]$SignupOnly
+if ($SignupOnly -and -not [string]::IsNullOrWhiteSpace($IntegrationConfig)) {
+    throw 'Use -SignupOnly without a manual integration YAML.'
+}
 if ([string]::IsNullOrWhiteSpace($LendoraRepository)) {
     $LendoraRepository = Join-Path (Split-Path -Parent $PSScriptRoot) 'security-lending'
 }
@@ -33,40 +38,54 @@ if ([string]::IsNullOrWhiteSpace($IntegrationConfig)) {
     if ($lenderHost -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') {
         throw "Set LenderHost to the lender IP or hostname in $settingsPath."
     }
-    try {
-        $mapping = Invoke-RestMethod -Uri "http://${lenderHost}:8084/internal/version2/locate-mapping" -TimeoutSec 10
-    } catch {
-        throw "Cannot load the integration mapping from ${lenderHost}:8084. Start the updated lender and check its logs, borrower host, and active MSLA. $($_.Exception.Message)"
-    }
-    $securities = @{}
-    foreach ($entry in $mapping.securities.PSObject.Properties) {
-        $row = $entry.Value
-        $securities["[$($entry.Name)]"] = @{
-            'lender-id' = $row.lenderId
-            symbol = $row.symbol
-            name = $row.name
-            'asset-type' = $row.assetType
+    $env:VERSION2_LENDER_DIRECTORY_HOST = $lenderHost
+    $env:SERVER_FORWARD_HEADERS_STRATEGY = 'none'
+    if (-not $onboardingOnly) {
+        try {
+            $mapping = Invoke-RestMethod -Uri "http://${lenderHost}:8084/internal/version2/locate-mapping" -TimeoutSec 10
+        } catch {
+            if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 409) {
+                $onboardingOnly = $true
+                Write-Host 'Starting borrower signup. After connecting the borrower and activating its MSLA in LendDesk, stop the borrower API and UI and rerun this command.'
+            } else {
+                throw "Cannot load the integration mapping from ${lenderHost}:8084. Start the updated lender and check its logs, borrower host, and active MSLA. $($_.Exception.Message)"
+            }
         }
     }
-    $configData = @{app = @{'lendora-locate' = @{
-        'lender-fix-host' = $lenderHost
-        'borrower-fix-comp-id' = $mapping.borrowerFixCompId
-        'organization-id' = $mapping.organizationId
-        'lender-external-id' = $mapping.lenderExternalId
-        'custodian-reference' = $mapping.lenderExternalId
-        'msla-id' = $mapping.mslaId
-        'msla-reference' = $mapping.mslaReference
-        'effective-date' = $mapping.effectiveDate
-        'expiry-date' = $mapping.expiryDate
-        currency = $mapping.currency
-        securities = $securities
-    }}}
-    $IntegrationConfig = Join-Path $PSScriptRoot 'config/lendora-locate.generated.yml'
-    [IO.File]::WriteAllText($IntegrationConfig, ($configData | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+    if (-not $onboardingOnly) {
+        $securities = @{}
+        foreach ($entry in $mapping.securities.PSObject.Properties) {
+            $row = $entry.Value
+            $securities["[$($entry.Name)]"] = @{
+                'lender-id' = $row.lenderId
+                symbol = $row.symbol
+                name = $row.name
+                'asset-type' = $row.assetType
+            }
+        }
+        $configData = @{app = @{'lendora-locate' = @{
+            'lender-fix-host' = $lenderHost
+            'borrower-fix-comp-id' = $mapping.borrowerFixCompId
+            'borrower-reference' = $mapping.borrowerReference
+            'organization-id' = $mapping.organizationId
+            'lender-external-id' = $mapping.lenderExternalId
+            'custodian-reference' = $mapping.lenderExternalId
+            'msla-id' = $mapping.mslaId
+            'msla-reference' = $mapping.mslaReference
+            'effective-date' = $mapping.effectiveDate
+            'expiry-date' = $mapping.expiryDate
+            currency = $mapping.currency
+            securities = $securities
+        }}}
+        $IntegrationConfig = Join-Path $PSScriptRoot 'config/lendora-locate.generated.yml'
+        [IO.File]::WriteAllText($IntegrationConfig, ($configData | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+    }
 }
-$config = Get-Item -LiteralPath $IntegrationConfig
-if ($config.PSIsContainer -or $config.Extension -notin '.yml', '.yaml') {
-    throw 'Provide a Version 2 integration YAML file.'
+if (-not $onboardingOnly) {
+    $config = Get-Item -LiteralPath $IntegrationConfig
+    if ($config.PSIsContainer -or $config.Extension -notin '.yml', '.yaml') {
+        throw 'Provide a Version 2 integration YAML file.'
+    }
 }
 $bootstrap = $env:KAFKA_BOOTSTRAP_SERVERS
 if ([string]::IsNullOrWhiteSpace($bootstrap)) { $bootstrap = 'localhost:9092' }
@@ -77,9 +96,11 @@ $clientJars = Get-ChildItem -LiteralPath $libs -File | Where-Object {
     $_.Name -match '^(kafka-clients|slf4j-api|slf4j-reload4j|log4j-slf4j-impl|log4j-api|log4j-core)-.*\.jar$'
 }
 $classpath = $clientJars.FullName -join [IO.Path]::PathSeparator
-& $java -cp $classpath $probe $bootstrap 'false' @topics
-if ($LASTEXITCODE -ne 0) {
-    throw "Borrower Kafka is not ready at $bootstrap. Start the borrower broker and create the integration topics."
+if (-not $onboardingOnly) {
+    & $java -cp $classpath $probe $bootstrap 'false' @topics
+    if ($LASTEXITCODE -ne 0) {
+        throw "Borrower Kafka is not ready at $bootstrap. Start the borrower broker and create the integration topics."
+    }
 }
 
 $ui = Join-Path $PSScriptRoot 'frontend/Borrower_ui'
@@ -109,9 +130,15 @@ function Wait-Ready([string]$Name, [scriptblock]$Check) {
 
 $env:KAFKA_BOOTSTRAP_SERVERS = $bootstrap
 $env:SPRING_KAFKA_BOOTSTRAP_SERVERS = $bootstrap
-$env:SPRING_CONFIG_ADDITIONAL_LOCATION = $config.FullName
-Start-ServiceWindow 'Lendora FIX bridge' $adapter 'call mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=borrower,version2-locate'
-$env:APP_LENDORA_LOCATE_ENABLED = 'true'
+if ($onboardingOnly) {
+    $env:APP_LENDORA_LOCATE_ENABLED = 'false'
+    $env:APP_MESSAGING_CONSUMER_ENABLED = 'false'
+    $env:APP_MESSAGING_PUBLISHER_ENABLED = 'false'
+} else {
+    $env:SPRING_CONFIG_ADDITIONAL_LOCATION = $config.FullName
+    Start-ServiceWindow 'Lendora FIX bridge' $adapter 'call mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=borrower,version2-locate'
+    $env:APP_LENDORA_LOCATE_ENABLED = 'true'
+}
 $env:BORROWER_PORT = '8082'
 Start-ServiceWindow 'Version 2 Borrower' (Join-Path $PSScriptRoot 'backend/borrower_service') 'call mvnw.cmd spring-boot:run'
 
@@ -119,14 +146,18 @@ $adapterPort = if ($env:VERSION2_FIX_HTTP_PORT) { $env:VERSION2_FIX_HTTP_PORT } 
 Wait-Ready 'Version 2 Borrower API' {
     (Invoke-RestMethod -Uri 'http://127.0.0.1:8082/actuator/health' -TimeoutSec 4).status -eq 'UP'
 }
-Wait-Ready 'Lendora FIX session' {
-    $status = Invoke-RestMethod -Uri "http://127.0.0.1:${adapterPort}/api/v1/adapter/status" -TimeoutSec 4
-    $status.success -and [bool]($status.data.sessions | Where-Object {
-        $_.loggedOn
-    })
-}
+if (-not $onboardingOnly) {
+    Wait-Ready 'Lendora FIX session' {
+        $status = Invoke-RestMethod -Uri "http://127.0.0.1:${adapterPort}/api/v1/adapter/status" -TimeoutSec 4
+        $status.success -and [bool]($status.data.sessions | Where-Object {
+            $_.loggedOn
+        })
+    }
 
-$env:VITE_LENDORA_LOCATE_INTEGRATION = 'true'
+    $env:VITE_LENDORA_LOCATE_INTEGRATION = 'true'
+} else {
+    $env:VITE_LENDORA_LOCATE_INTEGRATION = 'false'
+}
 Start-ServiceWindow 'Version 2 Borrower UI' $ui 'call npm.cmd run dev -- --host 127.0.0.1 --strictPort'
 Wait-Ready 'Version 2 Borrower UI' {
     (Invoke-WebRequest -Uri 'http://127.0.0.1:5174/' -UseBasicParsing -TimeoutSec 4).StatusCode -eq 200
