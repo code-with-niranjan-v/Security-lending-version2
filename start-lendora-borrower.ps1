@@ -136,6 +136,14 @@ function Wait-Ready([string]$Name, [scriptblock]$Check) {
 
 $env:KAFKA_BOOTSTRAP_SERVERS = $bootstrap
 $env:SPRING_KAFKA_BOOTSTRAP_SERVERS = $bootstrap
+$custodianPort = if ($env:CUSTODIAN_PORT) { $env:CUSTODIAN_PORT } else { 8081 }
+$env:CUSTODIAN_PORT = $custodianPort
+if (-not $env:CUSTODIAN_SERVICE_BASE_URL) {
+    $env:CUSTODIAN_SERVICE_BASE_URL = "http://127.0.0.1:$custodianPort"
+}
+# The FIX bridge owns the cross-system workflow on the borrower Kafka broker.
+Start-ServiceWindow 'Version 2 Custodian' (Join-Path $PSScriptRoot 'backend/custodian_service') 'set "APP_MESSAGING_CONSUMER_ENABLED=false" & set "APP_MESSAGING_PUBLISHER_ENABLED=false" & call mvnw.cmd spring-boot:run'
+
 if ($onboardingOnly) {
     $env:APP_LENDORA_LOCATE_ENABLED = 'false'
     $env:APP_MESSAGING_CONSUMER_ENABLED = 'false'
@@ -149,6 +157,9 @@ $env:BORROWER_PORT = '8082'
 Start-ServiceWindow 'Version 2 Borrower' (Join-Path $PSScriptRoot 'backend/borrower_service') 'call mvnw.cmd spring-boot:run'
 
 $adapterPort = if ($env:VERSION2_FIX_HTTP_PORT) { $env:VERSION2_FIX_HTTP_PORT } else { 8183 }
+Wait-Ready 'Version 2 Custodian API' {
+    (Invoke-RestMethod -Uri "http://127.0.0.1:${custodianPort}/actuator/health" -TimeoutSec 4).status -eq 'UP'
+}
 Wait-Ready 'Version 2 Borrower API' {
     (Invoke-RestMethod -Uri 'http://127.0.0.1:8082/actuator/health' -TimeoutSec 4).status -eq 'UP'
 }

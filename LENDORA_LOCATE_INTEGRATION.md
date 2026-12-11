@@ -12,7 +12,8 @@ FIX session crosses between the two sides.
 - Check out `integration/lendora-lender-fix` in Version 2 and
   `integration/version2-borrower-fix` in Lendora. Keep a copy of that Lendora
   branch on the borrower machine to run its reusable FIX adapter.
-- Start MySQL and provision the base Version 2 borrower schema. The borrower
+- Start MySQL and provision the base Version 2 `borrower_db` and
+  `custodian_db` schemas. The borrower
   launcher enables Flyway for the integration and applies V013 through V016
   before Hibernate starts. Flyway tracks them in
   `flyway_lendora_integration_history`. V015 adds missing foreign keys on
@@ -57,19 +58,22 @@ positional arguments for an existing manual or multi-organization setup.
 
 The borrower Kafka defaults to `localhost:9092`. Open the Borrower UI at
 `http://localhost:5174`. The launcher checks the local Kafka topics and
-partition leaders, then waits for the borrower API and FIX logon.
+partition leaders, then waits for the borrower API, the Custodian API on
+port `8081`, and FIX logon. The Custodian starts with its Kafka consumer and
+publisher disabled so the FIX bridge handles the cross-system lending
+requests.
 
 ## Add a Version 2 borrower in LendDesk
 
 1. Start the lender, then run `start-lendora-borrower.cmd`. If the lender has
-   no usable agreement mapping, the launcher opens the borrower API and UI
+   no usable agreement mapping, the launcher opens the borrower and Custodian APIs and the borrower UI
    in signup mode. You can also select that mode explicitly with
    `start-lendora-borrower.cmd -SignupOnly` for a fresh borrower database.
 2. At `http://localhost:5174`, sign up with the borrower organization name.
    In LendDesk, open **Borrowers & Counterparties → Add borrower**. The
    picker updates every five seconds while open. Select the Version 2
    organization and choose **Add borrower**.
-3. Send the MSLA offer from LendDesk. Close the borrower API and UI windows,
+3. Send the MSLA offer from LendDesk. Close the borrower API, Custodian API and UI windows,
    then run `start-lendora-borrower.cmd` to open the offer for review.
 4. Sign in, review the terms, and choose **Accept agreement**. When LendDesk
    shows the agreement as Active, provision lender inventory if needed and
